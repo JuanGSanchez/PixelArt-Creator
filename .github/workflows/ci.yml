@@ -1271,6 +1271,48 @@ jobs:
         # as untracked, never committed).
         run: python scripts/check_doc_references.py --root .
 
+      - name: Reachability gate (REQ-GFU-BUILD-002)
+        if: ${{ !cancelled() && (success() || steps.glyph_coverage.outcome == 'failure') }}
+        # scripts/check_reachability.py -- reads the shipped Python
+        # (pixelart_creator/ and sync_backend/, with deploy/ counted as entry
+        # code) as syntax trees and reports what only the tests reach: a
+        # Signal that no production code connects and a class that only test
+        # code builds (both ENFORCING), and public callables that nothing in
+        # production references (ADVISORY: printed on every run, never
+        # failing it). A suite can build an object directly and stay green
+        # while the product never wires it; this is the gate for that
+        # difference. Pure-Python, stdlib only, deterministic.
+        #
+        # BASELINE-AND-RATCHET, as for the documentation-reference gate above.
+        # reachability-baseline.json (repository root) lists the known true
+        # positives, each citing the product-backlog row that tracks it, and
+        # the gate no longer refuses those. ANY enforcing finding that is not
+        # in it fails the build, and so does a baseline entry that nothing
+        # matches any more (delete it once the object is wired). Entries are
+        # matched by kind, qualified name and file, never by line, so an edit
+        # above a definition does not churn the file.
+        # reachability-allowlist.json (repository root) is a different thing:
+        # objects the analysis cannot see being reached (a signal connected
+        # through getattr, for one), each with its reason and no backlog id.
+        # The two files are never merged. Both are named on the command line
+        # below, so that a reader of this step sees what it is checked
+        # against.
+        #
+        # BLOCKING, unconditionally: the script's own exit code is this step's
+        # verdict (0 clean; 1 a new enforcing finding or a stale baseline
+        # entry; 2 a usage, schema or I/O error), with no `|| true` and no
+        # advisory mode. It carries the same condition as the steps around
+        # it, so it still reports after a failure of the glyph step, and it
+        # carries NO runner.os guard: it runs on every leg of the matrix. On
+        # a pull_request that is `quality-gate (ubuntu-latest)`,
+        # `quality-gate (windows-latest)` and `quality-gate (macos-latest)`,
+        # each a required status check of main's ruleset; on any other
+        # trigger it is the single post-merge leg. The script parses the
+        # product's source with the running interpreter's grammar, so it runs
+        # under the interpreter the Set up Python step pinned from
+        # .python-version.
+        run: python scripts/check_reachability.py --root . --baseline reachability-baseline.json --allowlist reachability-allowlist.json
+
       - name: Internal-vocabulary regrowth gate (P11 script)
         if: ${{ !cancelled() && (success() || steps.glyph_coverage.outcome == 'failure') }}
         # scripts/check_vocabulary_regrowth.py -- fails on any new occurrence,
