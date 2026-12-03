@@ -256,8 +256,11 @@ For VPS self-hosting, the committed `deploy/` directory carries the artifacts to
   WSS → WS (with WebSocket-friendly timeouts).
 
 The launcher `deploy/run_sync_backend.py` binds via `PIXELART_SYNC_HOST` (default `0.0.0.0`)
-and `PIXELART_SYNC_PORT` (default `8765`). See the deployment guide for the full recipe,
-the connection-ceiling notes, and the localhost-provable acceptance run.
+and `PIXELART_SYNC_PORT` (default `8765`). The three hosting options are described on the
+[hosting page](docs/site/pages/en/usage/hosting.md); the connection-ceiling notes (the
+file-descriptor limit) are in the comments of `deploy/Dockerfile` and
+`deploy/pixelart-sync.service`, and `deploy/nginx-sync.conf` explains the localhost
+acceptance run (a self-signed loopback certificate is enough).
 
 ### Web companion viewer
 
