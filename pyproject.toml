@@ -40,7 +40,7 @@ classifiers = [
 
 # Runtime dependencies (S8 fixed stack).
 dependencies = [
-    "PySide6>=6.6",
+    "PySide6>=6.10.1",
     "numpy>=1.26",
     "Pillow>=10.0",
     # Phase-10 Slice B: CRDT convergence core. PINNED — ships prebuilt wheels

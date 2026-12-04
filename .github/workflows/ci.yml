@@ -329,6 +329,28 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -c constraints.txt -e ".[dev]"
 
+      - name: Declared dependencies resolve (REQ-GFU-BUILD-005)
+        # Installs the dependencies pyproject.toml declares once more, under
+        # the same constraints file, and then runs `pip check` on the result.
+        # The install above leaves every dependency satisfied, so the first
+        # command changes no dependency (it rebuilds the project's own editable
+        # install); it is here so that this one step both installs the
+        # declared dependencies and resolves them. A declared requirement the
+        # lock cannot meet (a PySide6 floor above the version constraints.txt
+        # pins, say) makes pip's resolver refuse, as it already does in the
+        # step above. `pip check` then fails on any installed package whose
+        # own requirements are not met.
+        #
+        # No `if:` and no runner.os guard, and it sits ahead of the glyph
+        # step, so it runs on every leg of the matrix. On a pull_request that
+        # is `quality-gate (ubuntu-latest)`, `quality-gate (windows-latest)`
+        # and `quality-gate (macos-latest)`, each a required status check of
+        # main's ruleset; on any other trigger it is the single post-merge
+        # leg.
+        run: |
+          python -m pip install -c constraints.txt -e ".[dev]"
+          python -m pip check
+
       # ----- Static / lint / type gates: Ubuntu-only (OS-invariant source lints;
       # keep the shipped Ubuntu gate as-is, plan §3.1). -----
       - name: Lint (flake8)
