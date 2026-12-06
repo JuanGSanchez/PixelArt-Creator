@@ -284,9 +284,11 @@ instrucciones de configuración incluidas:
   WSS → WS (con tiempos de espera compatibles con WebSocket).
 
 El lanzador `deploy/run_sync_backend.py` se enlaza mediante `PIXELART_SYNC_HOST` (por defecto
-`0.0.0.0`) y `PIXELART_SYNC_PORT` (por defecto `8765`). Consulta la guía de despliegue para la
-receta completa, las notas sobre el límite de conexiones, y la ejecución de aceptación
-demostrable en localhost.
+`0.0.0.0`) y `PIXELART_SYNC_PORT` (por defecto `8765`). Las tres opciones de alojamiento se
+describen en la [página de alojamiento](docs/site/pages/es/usage/hosting.md); las notas sobre
+el límite de conexiones (el límite de descriptores de archivo) están en los comentarios de
+`deploy/Dockerfile` y `deploy/pixelart-sync.service`, y `deploy/nginx-sync.conf` explica la
+ejecución de aceptación en localhost (basta un certificado autofirmado de loopback).
 
 ### Visor web complementario
 

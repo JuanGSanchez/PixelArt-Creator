@@ -25,5 +25,12 @@
     "pixelart_creator",
     "sync_backend",
     "web_viewer"
-  ]
+  ],
+  "deviation": {
+    "toolchain": "Python and framework-free Node ESM hybrid suite of the independently cloneable web_viewer package: pytest collects its Python tests through pyproject.toml testpaths, and bare node runs test_viewer_core.mjs",
+    "paths": [
+      "web_viewer/tests/"
+    ],
+    "shim": null
+  }
 }

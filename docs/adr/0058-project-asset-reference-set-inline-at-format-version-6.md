@@ -6,7 +6,7 @@
 | Date | Decided 2026-08-21 (`phase-11-asset-ingress` plan §1, §2, §2.1, §2.2); recorded 2026-08-22 |
 | Author | Architecture |
 | Feature | `phase-11-asset-ingress` (job `20260821-reachability-remediation`) — `REQ-P11-UI-021`, `REQ-P11-DATA-005`, `REQ-P11-LOGIC-005` |
-| Grounded by | Parent `REQ-P11-DATA-005` / `REQ-P11-LOGIC-005` (the mandated `asset_id → content_hash` reference tuple and its break-detection rule); `REQ-P11-UI-022`/`-023` (the update prompt); Article I §8 (no weakening a shipped requirement); the delivered asset-reuse-and-versioning brief (seven-product survey) |
+| Grounded by | Parent `REQ-P11-DATA-005` / `REQ-P11-LOGIC-005` (the mandated `asset_id → content_hash` reference tuple and its break-detection rule); `REQ-P11-UI-022`/`-023` (the update prompt); `phase-11-asset-ingress` spec §8 (no weakening a shipped requirement); the delivered asset-reuse-and-versioning brief (seven-product survey) |
 | Supersedes | — |
 | Superseded by | — |
 | Relates to | ADR-0051 (the durable asset store this reference set points into), ADR-0056 (the preference registry that carries this slice's three-state key, cited not extended) |
@@ -22,7 +22,7 @@ project file** rather than in a sidecar, and identify each reference by **conten
 The parent specification had already mandated a different identity shape. `REQ-P11-DATA-005` states
 that *"each project holds a reference (`asset_id` → `content_hash`), never a byte copy"*, and
 `REQ-P11-LOGIC-005` defines a broken reference as *"only a deleted id or a hash mismatch"*. Both
-name `asset_id` as part of the tuple. Article I §8 forbids a downstream plan from weakening a shipped
+name `asset_id` as part of the tuple. The `phase-11-asset-ingress` spec's §8 forbids a downstream plan from weakening a shipped
 requirement, and a research brief does not outrank one — so the brief's step 2 (hash-only identity)
 could not be adopted as written, while its other four steps could.
 
@@ -185,3 +185,14 @@ decision actually landed at).
 - **The update-prompt UI (`ui/asset_update_prompt.py`) itself is out of this record's scope.** This
   ADR records why the identity tuple makes the prompt phraseable, not the prompt's own implementation
   or its acceptance.
+
+## Erratum (2026-12-03) — constitution citations
+
+*Append-only. The record above is retained as written; this erratum corrects only the source named
+for one rule. No decision, consequence or compliance statement changes, and the Status is untouched.*
+
+The Grounded-by row and the Context named the rule against weakening a shipped requirement as a
+numbered clause of the constitution's first article. That article carries four clauses, and none of
+them states the rule. The rule is section 8 of the `phase-11-asset-ingress` specification itself,
+which the plan of the same feature cites as "§8 forbids weakening a shipped REQ". Both places now
+name that specification section. The rule, and the way this record applied it, are unchanged.

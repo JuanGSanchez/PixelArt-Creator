@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum supported PySide6 is raised from 6.6 to **6.10.1** (`pyproject.toml` now declares `PySide6>=6.10.1`). This affects installs from source or with pip: to upgrade, use PySide6 6.10.1 or newer.
+
 ## [0.5.0] - 2026-11-25
 
 ### Added
