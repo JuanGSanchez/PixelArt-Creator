@@ -31,7 +31,7 @@
 #
 # Owner: GitHub/DevOps. Addresses R-11 (dependency-reproducibility gap):
 # pyproject.toml's `dependencies` intentionally FLOOR-pins the public install
-# contract (PySide6>=6.6, numpy>=1.26, Pillow>=10.0) plus exact-pins two
+# contract (PySide6>=6.10.1, numpy>=1.26, Pillow>=10.0) plus exact-pins two
 # compiled deps (pycrdt==0.14.1, websockets==16.0) — that is correct there,
 # because `dependencies` is what a downstream installer's resolver sees when
 # this package is installed alongside others, and over-pinning it would force

@@ -1,0 +1,282 @@
+[
+  {
+    "backlog": "M-194",
+    "file": "pixelart_creator/data/cloud/port.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 74,
+    "value": "pixelart_creator.data.cloud.port.Cursor"
+  },
+  {
+    "backlog": "M-194",
+    "file": "pixelart_creator/data/cloud/port.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 65,
+    "value": "pixelart_creator.data.cloud.port.RemoteItem"
+  },
+  {
+    "backlog": "M-194",
+    "file": "pixelart_creator/data/cloud/providers/base.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 134,
+    "value": "pixelart_creator.data.cloud.providers.base.ProviderAuth"
+  },
+  {
+    "backlog": "M-145",
+    "file": "pixelart_creator/data/cloud/ws_transport.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 76,
+    "value": "pixelart_creator.data.cloud.ws_transport.WebSocketTransport"
+  },
+  {
+    "backlog": "M-196",
+    "file": "pixelart_creator/data/llm/fake_adapter.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 60,
+    "value": "pixelart_creator.data.llm.fake_adapter.FakeLLMAdapter"
+  },
+  {
+    "backlog": "M-197",
+    "file": "pixelart_creator/logic/assistant.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 662,
+    "value": "pixelart_creator.logic.assistant.AssistantSession"
+  },
+  {
+    "backlog": "M-189",
+    "file": "pixelart_creator/logic/cloud_validation.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 57,
+    "value": "pixelart_creator.logic.cloud_validation.CrdtMessageKind"
+  },
+  {
+    "backlog": "M-198",
+    "file": "pixelart_creator/logic/history.py",
+    "kind": "class-instantiated-only-in-tests",
+    "leg": "class",
+    "line": 216,
+    "value": "pixelart_creator.logic.history.History"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 250,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryExportCancelled"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 247,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryExportFailed"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 243,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryExportSucceeded"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 239,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryImportCancelled"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 236,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryImportFailed"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 232,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.libraryImportSucceeded"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 263,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.projectBundleExportCancelled"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 260,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.projectBundleExportFailed"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 256,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.projectBundleExportSucceeded"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 279,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.projectBundleImportCancelled"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 276,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.projectBundleImportFailed"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 215,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.registrationCancelled"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 211,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.registrationFailed"
+  },
+  {
+    "backlog": "M-190",
+    "file": "pixelart_creator/ui/asset_library_actions.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 206,
+    "value": "pixelart_creator.ui.asset_library_actions.Asset_Library_Session.registrationSucceeded"
+  },
+  {
+    "backlog": "M-192",
+    "file": "pixelart_creator/ui/asset_reuse_panel.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 110,
+    "value": "pixelart_creator.ui.asset_reuse_panel.Asset_Reuse_Panel.assetReferenced"
+  },
+  {
+    "backlog": "M-192",
+    "file": "pixelart_creator/ui/asset_update_prompt.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 163,
+    "value": "pixelart_creator.ui.asset_update_prompt.Asset_Update_Prompt_Dialog.decided"
+  },
+  {
+    "backlog": "M-192",
+    "file": "pixelart_creator/ui/asset_version_browser.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 93,
+    "value": "pixelart_creator.ui.asset_version_browser.Asset_Version_Browser.revisionRestored"
+  },
+  {
+    "backlog": "M-191",
+    "file": "pixelart_creator/ui/assistant_worker.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 214,
+    "value": "pixelart_creator.ui.assistant_worker.Assistant_Controller.runFinished"
+  },
+  {
+    "backlog": "M-191",
+    "file": "pixelart_creator/ui/automation_worker.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 333,
+    "value": "pixelart_creator.ui.automation_worker.Automation_Controller.runFinished"
+  },
+  {
+    "backlog": "M-193",
+    "file": "pixelart_creator/ui/canvas_view.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 169,
+    "value": "pixelart_creator.ui.canvas_view.Canvas_View.rightClicked"
+  },
+  {
+    "backlog": "M-191",
+    "file": "pixelart_creator/ui/cloud_worker.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 150,
+    "value": "pixelart_creator.ui.cloud_worker.Cloud_Controller.operationFinished"
+  },
+  {
+    "backlog": "M-195",
+    "file": "pixelart_creator/ui/colour_hub_menu.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 145,
+    "value": "pixelart_creator.ui.colour_hub_menu.Favourites_Panel.favouriteChosen"
+  },
+  {
+    "backlog": "M-192",
+    "file": "pixelart_creator/ui/document_transform_runner.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 66,
+    "value": "pixelart_creator.ui.document_transform_runner.Document_Transform_Runner.stepped"
+  },
+  {
+    "backlog": "M-193",
+    "file": "pixelart_creator/ui/macro_controls.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 60,
+    "value": "pixelart_creator.ui.macro_controls.Macro_Controls.recordingToggled"
+  },
+  {
+    "backlog": "M-193",
+    "file": "pixelart_creator/ui/main_window.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 594,
+    "value": "pixelart_creator.ui.main_window.Main_Window.pixelPerfectInterfaceChanged"
+  },
+  {
+    "backlog": "M-191",
+    "file": "pixelart_creator/ui/realtime_worker.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 89,
+    "value": "pixelart_creator.ui.realtime_worker.RealtimeWorkerSignals.stopped"
+  },
+  {
+    "backlog": "M-193",
+    "file": "pixelart_creator/ui/timelapse_controls.py",
+    "kind": "signal-not-connected-in-production",
+    "leg": "signal",
+    "line": 219,
+    "value": "pixelart_creator.ui.timelapse_controls.Timelapse_Controls.frameCountChanged"
+  }
+]

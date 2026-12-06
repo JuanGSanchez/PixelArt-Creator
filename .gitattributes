@@ -1,8 +1,9 @@
 # Byte fidelity is load-bearing: container scripts and viewer assets are
 # byte-identical copies of skill originals, verified by a copy_fidelity
-# check that compares CONTENT. Git for Windows sets core.autocrlf=true at
-# the system level; a checkout that silently rewrote every line ending
-# would break that check everywhere at once and look like tampering.
+# check that compares CONTENT. Git for Windows can set core.autocrlf=true
+# at system scope (an installer choice), and any user can set it globally;
+# a checkout that silently rewrote every line ending would break that check
+# everywhere at once and look like tampering.
 * -text
 
 # The memory logs are append-only. Two branches that both appended have no

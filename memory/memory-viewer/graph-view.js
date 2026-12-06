@@ -1600,7 +1600,7 @@ function structuralNodesByPath() {
  * The argument for drawing ignored files is sound and it stands: the files
  * nobody records are the ones that accumulate, and a frame that hid the
  * ignore list would hide the thing it exists to show. But pointed at a
- * Claude Code home this frame drew 7779 circles for a repository of 402
+ * coding tool's home folder this frame drew 7779 circles for a repository of 402
  * files, because `projects/`, `plugins/` and `file-history/` are runtime
  * state. The project was a speck, the extension legend filled with
  * timestamped runtime suffixes (`.1787820053354`), and no fit could show

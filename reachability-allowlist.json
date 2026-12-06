@@ -1,0 +1,7 @@
+[
+  {
+    "type": "signal",
+    "value": "pixelart_creator.ui.canvas_view.Canvas_View.zoomChanged",
+    "reason": "Connected by name, which the scan cannot see. Guides_Rulers_Overlay (pixelart_creator/ui/guides_rulers_overlay.py, its __init__) reads the signal with getattr(view, \"zoomChanged\", None) and connects it to _sync_rulers, so the rulers follow the zoom. The view it is given is the Canvas_View that Main_Window builds for each tab (pixelart_creator/ui/main_window.py, where record.guides_rulers is created). The gate counts only a literal .zoomChanged.connect( call as a connection, and getattr is deliberately not reach for a signal."
+  }
+]

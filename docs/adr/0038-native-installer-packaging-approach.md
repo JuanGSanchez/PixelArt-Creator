@@ -93,7 +93,7 @@ communicated limitation (spec non-goal).
 
 ## Grounding
 
-- Spec §2 (13D scope), §4 REQ-P13-BUILD-002/-003/-004/-005, §5 (Article XI credential-gating; Article X §1
+- Spec §2 (13D scope), §4 REQ-P13-BUILD-002/-003/-004/-005, §5 (Article XI credential-gating; Article X
   `BUILD` tag), §8 DEP-1/DEP-2; `acceptance.md` SC-P13-BUILD-002-1/-003-1/-004-1/-005-1; `traceability.md`
   13D rows.
 - Research note `acaae022` Q3 (`pyside6-deploy` = Qt-recommended Nuitka wrapper; PyInstaller most popular;
@@ -150,3 +150,14 @@ layer edge and no cycle**. This feature is **architecturally clear to commit**.
 (no `eval`; defensive parse). Deterministic gates: `scripts/check_layering.py`, `scripts/check_cycles.py`.
 This addendum records the decision; it does **not** alter the packaging tool selection, per-OS targets, CI
 matrix, or macOS-signing posture of the original Decision.
+
+## Erratum (2026-12-03) — constitution citations
+
+*Append-only. The record above is retained as written; this erratum corrects only one pointer
+to the constitution. No decision, consequence or addendum changes, and the Status is untouched.*
+
+The Grounding entry that lists the specification sections pointed, for the `BUILD` layer tag, at a
+numbered clause of the constitution's article on requirement identifiers. The published constitution
+extract withholds the text of that clause, so a reader of this repository could not resolve the
+pointer to anything. The entry now cites the article alone, which is published. The layer tag itself
+is unchanged; only this record's pointer to it was widened from the clause to its article.

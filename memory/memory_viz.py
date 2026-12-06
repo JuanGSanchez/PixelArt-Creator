@@ -1036,7 +1036,7 @@ def content_paths(root):
     nobody records are the files that accumulate, and that a frame hiding the
     ignore list would be hiding the thing it exists to show. That argument
     survives — as a MODE. What it could not survive was the default: pointed
-    at a Claude Code home this walk returned 7779 files against 402 the
+    at an agent harness's home this walk returned 7779 files against 402 the
     repository tracks, because `projects/`, `plugins/` and `file-history/` are
     runtime state with thousands of entries. The project itself became a
     speck, the extension legend filled with timestamped runtime suffixes, and
