@@ -150,9 +150,11 @@ session — the one hole this shape has, closed by construction.
 from __future__ import annotations
 
 import secrets
+import weakref
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import (
@@ -244,6 +246,13 @@ class Timelapse_Controls(QWidget):
         self._session: TimelapseSession = new_session(recording_id=self._recording_id)
         self._recording = False
         self._stack: Optional[QUndoStack] = None
+        #: The plain-function slot connected to the bound stack's
+        #: ``indexChanged``: kept so :meth:`bind_undo_stack` can disconnect
+        #: exactly it. It reaches this widget only through a weak reference,
+        #: so the stack never holds a bound method of this widget (a bound
+        #: method connected to a stack the widget does not own is a teardown
+        #: hazard; a plain function is the measured-safe shape).
+        self._index_slot: Optional[Callable[[int], None]] = None
         self._document_getter: Optional[DocumentGetter] = None
         self._renderer: Optional[Renderer] = None
         self._last_index = 0
@@ -351,15 +360,30 @@ class Timelapse_Controls(QWidget):
         self._on_stop()
         if self._stack is not None:
             try:
-                self._stack.indexChanged.disconnect(self._on_stack_index_changed)
+                if self._index_slot is not None:
+                    self._stack.indexChanged.disconnect(self._index_slot)
             except RuntimeError, TypeError:
                 pass
+        self._index_slot = None
         self._stack = stack
         self._document_getter = document_getter
         self._active_document_id = document_id
         self._last_index = stack.index() if stack is not None else 0
         if stack is not None:
-            stack.indexChanged.connect(self._on_stack_index_changed)
+            # Never connect a bound method of this widget to a stack it
+            # does not own (teardown hazard). A plain function that holds
+            # only a weak reference to the widget is the measured-safe shape.
+            widget_ref = weakref.ref(self)
+
+            def _forward_index_change(index: int) -> None:
+                widget = widget_ref()
+                # A plain function is not auto-disconnected when the C++
+                # object dies, so test validity too.
+                if widget is not None and shiboken6.isValid(widget):
+                    widget._on_stack_index_changed(index)
+
+            self._index_slot = _forward_index_change
+            stack.indexChanged.connect(_forward_index_change)
         self._update_play_availability()
 
     def set_renderer(self, renderer: Optional[Renderer]) -> None:
