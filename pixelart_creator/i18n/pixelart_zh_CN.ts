@@ -2970,462 +2970,474 @@
 <context>
     <name>Main_Window</name>
     <message>
-        <location filename="../ui/main_window.py" line="1309"/>
-        <location filename="../ui/main_window.py" line="5770"/>
+        <location filename="../ui/main_window.py" line="1325"/>
+        <location filename="../ui/main_window.py" line="5862"/>
         <source>&amp;Undo</source>
         <extracomment>Emitted when &quot;Use system font&quot; changes (stored here; the font itself is switched by the listener that owns it). Emitted when &quot;Pixel-perfect interface&quot; changes (stored here; it takes effect at the next launch). Live mirror-centre override from the Symmetry_Panel (D-28/CF-93); ``None`` keeps the shipped canvas-centre default. The DSL ops of the in-flight automation run (recorded into a macro on success if recording is active); ``None`` for a macro replay (a replay is not itself re-recorded). True while an in-session timelapse playback holds the active tab&apos;s canvas + the shared undo/redo actions read-only (REQ-P9-UI-016); see ``_on_timelapse_playback_lock_changed``. The cloud project id last saved to / opened from (drives version browse). D-13: the most recently fetched remote version list (cached from the last &quot;open_list&quot;/&quot;versions&quot;/&quot;save&quot; result) — feeds the read-only ``compute_sync_state`` for the Cloud menu status line and the version browser, without a network round trip on every tab switch. D-13: the version id of a restore/recover in flight, consumed once the reconstructed document lands in its new tab (see ``_on_cloud_succeeded``). Live-cursor overlays are per-tab (attached in _create_tab_aids); toggled on connect. The local member id broadcast with presence (never a token).</extracomment>
         <translation>撤销</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="1311"/>
-        <location filename="../ui/main_window.py" line="5771"/>
+        <location filename="../ui/main_window.py" line="1327"/>
+        <location filename="../ui/main_window.py" line="5863"/>
         <source>&amp;Redo</source>
         <translation>重做</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="2244"/>
+        <location filename="../ui/main_window.py" line="2260"/>
         <source>Untitled</source>
         <translation>未命名</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="2819"/>
+        <location filename="../ui/main_window.py" line="2835"/>
         <source>Add Frame</source>
         <translation>添加帧</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3172"/>
+        <location filename="../ui/main_window.py" line="3193"/>
         <source>Unsaved Changes</source>
         <translation>未保存的更改</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3175"/>
+        <location filename="../ui/main_window.py" line="3196"/>
         <source>The current document has unsaved changes. Save it before opening the dropped project?</source>
         <translation>当前文档有未保存的更改。是否在打开拖入的项目之前先保存?</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3180"/>
+        <location filename="../ui/main_window.py" line="3201"/>
         <source>Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3182"/>
+        <location filename="../ui/main_window.py" line="3203"/>
         <source>Discard</source>
         <translation>放弃</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3184"/>
+        <location filename="../ui/main_window.py" line="3205"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3217"/>
+        <location filename="../ui/main_window.py" line="3238"/>
         <source>Load Palette</source>
         <translation>加载调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3245"/>
-        <location filename="../ui/main_window.py" line="4307"/>
+        <location filename="../ui/main_window.py" line="3266"/>
+        <location filename="../ui/main_window.py" line="4350"/>
         <source>Save Project</source>
         <translation>保存项目</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3247"/>
-        <location filename="../ui/main_window.py" line="4293"/>
-        <location filename="../ui/main_window.py" line="4309"/>
+        <location filename="../ui/main_window.py" line="3268"/>
+        <location filename="../ui/main_window.py" line="4333"/>
+        <location filename="../ui/main_window.py" line="4352"/>
         <source>Pixel projects (*%1)</source>
         <translation>像素项目(*%1)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3257"/>
+        <location filename="../ui/main_window.py" line="3278"/>
         <source>Unsupported file type: %1</source>
         <translation>不支持的文件类型: %1</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3268"/>
+        <location filename="../ui/main_window.py" line="3289"/>
         <source>Layer is locked.</source>
         <translation>图层已锁定</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3283"/>
+        <location filename="../ui/main_window.py" line="3304"/>
         <source>This is the last remaining frame; a document must keep at least one.</source>
         <translation>这是剩下的最后一帧，文档至少须保留一帧</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3296"/>
+        <location filename="../ui/main_window.py" line="3317"/>
         <source>Click was outside the document.</source>
         <translation>所选位置在文档之外</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3309"/>
+        <location filename="../ui/main_window.py" line="3330"/>
         <source>This layer cannot be edited directly.</source>
         <translation>无法直接编辑此图层</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3322"/>
+        <location filename="../ui/main_window.py" line="3343"/>
         <source>No change: the colour already matched.</source>
         <translation>无更改: 颜色已一致</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3335"/>
+        <location filename="../ui/main_window.py" line="3356"/>
         <source>No tileset bound to this tilemap yet.</source>
         <translation>此瓦片地图尚未绑定瓦片集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3347"/>
+        <location filename="../ui/main_window.py" line="3368"/>
         <source>Select a tile first.</source>
         <translation>请先选择一个瓦片</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3354"/>
+        <location filename="../ui/main_window.py" line="3375"/>
         <source>Open a document before loading a palette.</source>
         <translation>请先打开文档，再加载调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3362"/>
+        <location filename="../ui/main_window.py" line="3383"/>
         <source>Import Failed</source>
         <translation>导入失败</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3363"/>
+        <location filename="../ui/main_window.py" line="3384"/>
         <source>Could not import %1:
 %2</source>
         <translation>无法导入 %1:
 %2</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3487"/>
+        <location filename="../ui/main_window.py" line="3402"/>
+        <source>Open Failed</source>
+        <translation>打开失败</translation>
+    </message>
+    <message>
+        <location filename="../ui/main_window.py" line="3403"/>
+        <source>Could not open %1:
+%2</source>
+        <translation>无法打开 %1:
+%2</translation>
+    </message>
+    <message>
+        <location filename="../ui/main_window.py" line="3527"/>
         <source>Copying selection — release, Enter to commit, Esc to cancel</source>
         <extracomment>Incoming tool ids that discard the active selection on entry (REQ-IS-UI-029). Re-activating an already-active selection tool is included deliberately, so it doubles as a start-fresh gesture — an assumption, flagged and cheap to reverse. Every other incoming tool leaves the selection untouched, so mask-constrained drawing (REQ-P2-LOGIC-006) survives a tool switch.</extracomment>
         <translation>正在复制选区，松开后按 Enter 确认，按 Esc 取消</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3492"/>
+        <location filename="../ui/main_window.py" line="3532"/>
         <source>Moving selection — hold Ctrl to copy; Enter to commit, Esc to cancel</source>
         <translation>正在移动选区，按住 Ctrl 可复制；按 Enter 确认，按 Esc 取消</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3603"/>
+        <location filename="../ui/main_window.py" line="3643"/>
         <source>Add Shade Ramp</source>
         <translation>添加明暗色阶</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3623"/>
-        <location filename="../ui/main_window.py" line="3633"/>
+        <location filename="../ui/main_window.py" line="3663"/>
+        <location filename="../ui/main_window.py" line="3673"/>
         <source>Constrain to Palette</source>
         <translation>限制到调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3654"/>
-        <location filename="../ui/main_window.py" line="3665"/>
-        <location filename="../ui/main_window.py" line="5794"/>
+        <location filename="../ui/main_window.py" line="3694"/>
+        <location filename="../ui/main_window.py" line="3705"/>
+        <location filename="../ui/main_window.py" line="5886"/>
         <source>Colour Cycling</source>
         <translation>颜色循环</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3655"/>
+        <location filename="../ui/main_window.py" line="3695"/>
         <source>Colour cycling applies to indexed documents.</source>
         <translation>颜色循环适用于索引文档</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3675"/>
+        <location filename="../ui/main_window.py" line="3715"/>
         <source>Colour Cycle</source>
         <translation>颜色循环</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3693"/>
+        <location filename="../ui/main_window.py" line="3733"/>
         <source>Extract Palette</source>
         <translation>提取调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3704"/>
-        <location filename="../ui/main_window.py" line="3724"/>
-        <location filename="../ui/main_window.py" line="3734"/>
+        <location filename="../ui/main_window.py" line="3744"/>
+        <location filename="../ui/main_window.py" line="3764"/>
+        <location filename="../ui/main_window.py" line="3774"/>
         <source>Palette Swap</source>
         <translation>调色板交换</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3705"/>
+        <location filename="../ui/main_window.py" line="3745"/>
         <source>Palette swap applies to indexed documents.</source>
         <translation>调色板交换适用于索引文档</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3759"/>
-        <location filename="../ui/main_window.py" line="3769"/>
+        <location filename="../ui/main_window.py" line="3799"/>
+        <location filename="../ui/main_window.py" line="3809"/>
         <source>Convert to Indexed</source>
         <translation>转换为索引色</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3791"/>
-        <location filename="../ui/main_window.py" line="3801"/>
+        <location filename="../ui/main_window.py" line="3831"/>
+        <location filename="../ui/main_window.py" line="3841"/>
         <source>Convert to RGBA</source>
         <translation>转换为 RGBA</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3929"/>
+        <location filename="../ui/main_window.py" line="3969"/>
         <source>Register Selection</source>
         <translation>登记选区</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4022"/>
+        <location filename="../ui/main_window.py" line="4062"/>
         <source>Choose a new folder for the imported project</source>
         <translation>为导入的项目选择新文件夹</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4031"/>
+        <location filename="../ui/main_window.py" line="4071"/>
         <source>&quot;%1&quot; already exists. Choose a name for a new folder.</source>
         <translation>“%1”已存在。请为新文件夹指定一个名称。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4050"/>
+        <location filename="../ui/main_window.py" line="4090"/>
         <source>Imported Project</source>
         <translation>已导入的项目</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4291"/>
+        <location filename="../ui/main_window.py" line="4331"/>
         <source>Open Project</source>
         <translation>打开项目</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4318"/>
+        <location filename="../ui/main_window.py" line="4361"/>
         <source>Cloud project name:</source>
         <translation>云项目名称:</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4323"/>
+        <location filename="../ui/main_window.py" line="4366"/>
         <source>Enter a project name.</source>
         <translation>请输入项目名称</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4332"/>
+        <location filename="../ui/main_window.py" line="4375"/>
         <source>Connect to a cloud provider first.</source>
         <translation>请先连接到云服务商</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4366"/>
+        <location filename="../ui/main_window.py" line="4409"/>
         <source>Cloud status: —</source>
         <translation>云端状态: —</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4374"/>
+        <location filename="../ui/main_window.py" line="4417"/>
         <source>Cloud status: Up to date</source>
         <translation>云端状态: 已是最新</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4376"/>
+        <location filename="../ui/main_window.py" line="4419"/>
         <source>Cloud status: Not yet saved to cloud</source>
         <translation>云端状态: 尚未保存到云端</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4378"/>
+        <location filename="../ui/main_window.py" line="4421"/>
         <source>Cloud status: Newer version in cloud</source>
         <translation>云端状态: 云端有较新的版本</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4379"/>
+        <location filename="../ui/main_window.py" line="4422"/>
         <source>Cloud status: Diverged</source>
         <translation>云端状态: 已出现分歧</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4385"/>
+        <location filename="../ui/main_window.py" line="4428"/>
         <source>Real-time</source>
         <translation>实时协作</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4388"/>
-        <location filename="../ui/main_window.py" line="4552"/>
+        <location filename="../ui/main_window.py" line="4431"/>
+        <location filename="../ui/main_window.py" line="4595"/>
         <source>Open a document first.</source>
         <translation>请先打开文档</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4390"/>
+        <location filename="../ui/main_window.py" line="4433"/>
         <source>Your member id:</source>
         <translation>你的成员 ID:</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4427"/>
+        <location filename="../ui/main_window.py" line="4470"/>
         <source>Real-time. {msg}</source>
         <translation>实时协作。{msg}</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4429"/>
+        <location filename="../ui/main_window.py" line="4472"/>
         <source>Real-time: {msg}</source>
         <translation>实时协作: {msg}</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4536"/>
+        <location filename="../ui/main_window.py" line="4579"/>
         <source>Merge</source>
         <translation>合并</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4547"/>
+        <location filename="../ui/main_window.py" line="4590"/>
         <source>Save to Cloud</source>
         <translation>保存到云端</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4569"/>
+        <location filename="../ui/main_window.py" line="4612"/>
         <source>Open from Cloud</source>
         <translation>从云端打开</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4587"/>
-        <location filename="../ui/main_window.py" line="4704"/>
+        <location filename="../ui/main_window.py" line="4630"/>
+        <location filename="../ui/main_window.py" line="4747"/>
         <source>Cloud Version History</source>
         <translation>云端版本历史记录</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4674"/>
+        <location filename="../ui/main_window.py" line="4717"/>
         <source>Saved to cloud.</source>
         <translation>已保存到云端</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4681"/>
+        <location filename="../ui/main_window.py" line="4724"/>
         <source>Cloud Project</source>
         <translation>云项目</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4683"/>
+        <location filename="../ui/main_window.py" line="4726"/>
         <source>Recovered</source>
         <translation>已找回</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4691"/>
+        <location filename="../ui/main_window.py" line="4734"/>
         <source>Restored from cloud.</source>
         <translation>已从云端还原</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4705"/>
+        <location filename="../ui/main_window.py" line="4748"/>
         <source>No versions found for this project.</source>
         <translation>找不到此项目的版本</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4732"/>
+        <location filename="../ui/main_window.py" line="4775"/>
         <source>Cloud</source>
         <translation>云端</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4858"/>
+        <location filename="../ui/main_window.py" line="4901"/>
         <source>Clear Selection</source>
         <translation>清除选区</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4973"/>
+        <location filename="../ui/main_window.py" line="5016"/>
         <source>Flip Horizontal</source>
         <translation>水平翻转</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4976"/>
+        <location filename="../ui/main_window.py" line="5019"/>
         <source>Flip Vertical</source>
         <translation>垂直翻转</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4980"/>
+        <location filename="../ui/main_window.py" line="5023"/>
         <source>Rotate 90° CW</source>
         <translation>顺时针旋转 90°</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4985"/>
+        <location filename="../ui/main_window.py" line="5028"/>
         <source>Rotate 90° CCW</source>
         <translation>逆时针旋转 90°</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5006"/>
-        <location filename="../ui/main_window.py" line="5011"/>
-        <location filename="../ui/main_window.py" line="5019"/>
-        <location filename="../ui/main_window.py" line="5030"/>
-        <location filename="../ui/main_window.py" line="5037"/>
+        <location filename="../ui/main_window.py" line="5049"/>
+        <location filename="../ui/main_window.py" line="5054"/>
+        <location filename="../ui/main_window.py" line="5062"/>
+        <location filename="../ui/main_window.py" line="5073"/>
+        <location filename="../ui/main_window.py" line="5080"/>
         <source>Scale Canvas</source>
         <translation>缩放画布</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5066"/>
-        <location filename="../ui/main_window.py" line="5071"/>
+        <location filename="../ui/main_window.py" line="5109"/>
+        <location filename="../ui/main_window.py" line="5114"/>
         <source>Canvas Size</source>
         <translation>画布大小</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5093"/>
+        <location filename="../ui/main_window.py" line="5136"/>
         <source>Rotate (RotSprite)</source>
         <translation>旋转(RotSprite)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5268"/>
+        <location filename="../ui/main_window.py" line="5360"/>
         <source>Pixel-perfect interface: the change applies the next time the application starts.</source>
         <translation>像素完美界面: 更改将在下次启动应用程序时生效</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5396"/>
-        <location filename="../ui/main_window.py" line="5407"/>
+        <location filename="../ui/main_window.py" line="5488"/>
+        <location filename="../ui/main_window.py" line="5499"/>
         <source>Open Tileset Image</source>
         <translation>打开瓦片集图像</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5398"/>
+        <location filename="../ui/main_window.py" line="5490"/>
         <source>Images (*.png *.jpg *.jpeg *.bmp *.gif)</source>
         <translation>图像(*.png *.jpg *.jpeg *.bmp *.gif)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5422"/>
+        <location filename="../ui/main_window.py" line="5514"/>
         <source>New Tileset</source>
         <translation>新建瓦片集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5432"/>
+        <location filename="../ui/main_window.py" line="5524"/>
         <source>Add Tileset</source>
         <translation>添加瓦片集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5442"/>
-        <location filename="../ui/main_window.py" line="5493"/>
+        <location filename="../ui/main_window.py" line="5534"/>
+        <location filename="../ui/main_window.py" line="5585"/>
         <source>Attach Tileset</source>
         <translation>附加瓦片集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5455"/>
+        <location filename="../ui/main_window.py" line="5547"/>
         <source>Tilemap</source>
         <translation>瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5458"/>
+        <location filename="../ui/main_window.py" line="5550"/>
         <source>Layer 1</source>
         <translation>图层 1</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5465"/>
+        <location filename="../ui/main_window.py" line="5557"/>
         <source>Add Tilemap</source>
         <translation>添加瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5485"/>
+        <location filename="../ui/main_window.py" line="5577"/>
         <source>Import Tilemap</source>
         <translation>导入瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5517"/>
+        <location filename="../ui/main_window.py" line="5609"/>
         <source>Export Tiled Map</source>
         <translation>导出 Tiled 地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5518"/>
+        <location filename="../ui/main_window.py" line="5610"/>
         <source>There is no tilemap to export.</source>
         <translation>没有可导出的瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5546"/>
+        <location filename="../ui/main_window.py" line="5638"/>
         <source>Exporting…</source>
         <translation>正在导出…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5551"/>
+        <location filename="../ui/main_window.py" line="5643"/>
         <source>Exporting %1 of %2…</source>
         <translation>正在导出第 %1 项，共 %2 项…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5594"/>
+        <location filename="../ui/main_window.py" line="5686"/>
         <source>Export Failed</source>
         <translation>导出失败</translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/main_window.py" line="5596"/>
+        <location filename="../ui/main_window.py" line="5688"/>
         <source>%n export target(s) failed:
 %2</source>
         <translation>
@@ -3434,750 +3446,750 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/main_window.py" line="5604"/>
+        <location filename="../ui/main_window.py" line="5696"/>
         <source>Export complete (%n file(s)).</source>
         <translation>
             <numerusform>导出完成(%n 个文件)</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5654"/>
+        <location filename="../ui/main_window.py" line="5746"/>
         <source>Automation</source>
         <translation>自动化</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5676"/>
+        <location filename="../ui/main_window.py" line="5768"/>
         <source>Automation Error</source>
         <translation>自动化错误</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5694"/>
+        <location filename="../ui/main_window.py" line="5786"/>
         <source>Running automation…</source>
         <translation>正在运行自动化…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5740"/>
+        <location filename="../ui/main_window.py" line="5832"/>
         <source>Assistant edit</source>
         <translation>助手编辑</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5782"/>
+        <location filename="../ui/main_window.py" line="5874"/>
         <source>PixelArt Creator</source>
         <translation>PixelArt Creator</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5784"/>
+        <location filename="../ui/main_window.py" line="5876"/>
         <source>Tools</source>
         <translation>工具</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5785"/>
+        <location filename="../ui/main_window.py" line="5877"/>
         <source>Palette</source>
         <translation>调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5786"/>
+        <location filename="../ui/main_window.py" line="5878"/>
         <source>Symmetry</source>
         <translation>对称</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5787"/>
+        <location filename="../ui/main_window.py" line="5879"/>
         <source>Layers</source>
         <translation>图层</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5788"/>
+        <location filename="../ui/main_window.py" line="5880"/>
         <source>Timeline</source>
         <translation>时间轴</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5789"/>
+        <location filename="../ui/main_window.py" line="5881"/>
         <source>Onion Skin</source>
         <translation>洋葱皮</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5790"/>
+        <location filename="../ui/main_window.py" line="5882"/>
         <source>Frame Tags</source>
         <translation>帧标签</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5791"/>
+        <location filename="../ui/main_window.py" line="5883"/>
         <source>Palette Editor</source>
         <translation>调色板编辑器</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5792"/>
+        <location filename="../ui/main_window.py" line="5884"/>
         <source>Constraints</source>
         <translation>约束</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5793"/>
+        <location filename="../ui/main_window.py" line="5885"/>
         <source>Shade Ramps</source>
         <translation>明暗色阶</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5795"/>
+        <location filename="../ui/main_window.py" line="5887"/>
         <source>Analytics</source>
         <translation>分析</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5796"/>
+        <location filename="../ui/main_window.py" line="5888"/>
         <source>Tileset Editor</source>
         <translation>瓦片集编辑器</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5797"/>
+        <location filename="../ui/main_window.py" line="5889"/>
         <source>Tilemap Layers</source>
         <translation>瓦片地图图层</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5798"/>
+        <location filename="../ui/main_window.py" line="5890"/>
         <source>Tilemap Canvas</source>
         <translation>瓦片地图画布</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5799"/>
+        <location filename="../ui/main_window.py" line="5891"/>
         <source>Batch Export</source>
         <translation>批量导出</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5800"/>
+        <location filename="../ui/main_window.py" line="5892"/>
         <source>Macros</source>
         <translation>宏</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5801"/>
+        <location filename="../ui/main_window.py" line="5893"/>
         <source>Script Runner</source>
         <translation>脚本运行器</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5802"/>
+        <location filename="../ui/main_window.py" line="5894"/>
         <source>Plugins</source>
         <translation>插件</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5803"/>
+        <location filename="../ui/main_window.py" line="5895"/>
         <source>Batch Recolour</source>
         <translation>批量重新着色</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5804"/>
+        <location filename="../ui/main_window.py" line="5896"/>
         <source>Procedural Generation</source>
         <translation>程序化生成</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5805"/>
+        <location filename="../ui/main_window.py" line="5897"/>
         <source>Shared Projects</source>
         <translation>共享项目</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5806"/>
+        <location filename="../ui/main_window.py" line="5898"/>
         <source>Comments</source>
         <translation>评论</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5807"/>
+        <location filename="../ui/main_window.py" line="5899"/>
         <source>Presence</source>
         <translation>在线状态</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5808"/>
+        <location filename="../ui/main_window.py" line="5900"/>
         <source>Branching</source>
         <translation>分支</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5809"/>
+        <location filename="../ui/main_window.py" line="5901"/>
         <source>Asset Library</source>
         <translation>素材库</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5810"/>
+        <location filename="../ui/main_window.py" line="5902"/>
         <source>Asset Search</source>
         <translation>素材搜索</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5811"/>
+        <location filename="../ui/main_window.py" line="5903"/>
         <source>Asset Tagging</source>
         <translation>素材标记</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5812"/>
+        <location filename="../ui/main_window.py" line="5904"/>
         <source>Dependency Graph</source>
         <translation>依赖关系图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5813"/>
+        <location filename="../ui/main_window.py" line="5905"/>
         <source>Asset Versions</source>
         <translation>素材版本</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5814"/>
+        <location filename="../ui/main_window.py" line="5906"/>
         <source>Asset Reuse</source>
         <translation>素材复用</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5818"/>
+        <location filename="../ui/main_window.py" line="5910"/>
         <source>Real-Size Preview</source>
         <translation>实际尺寸预览</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5819"/>
+        <location filename="../ui/main_window.py" line="5911"/>
         <source>Timelapse</source>
         <translation>延时回放</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5820"/>
+        <location filename="../ui/main_window.py" line="5912"/>
         <source>Reopened Recording</source>
         <translation>已重新打开的录制</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5821"/>
+        <location filename="../ui/main_window.py" line="5913"/>
         <source>Open documents</source>
         <translation>已打开的文档</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5822"/>
+        <location filename="../ui/main_window.py" line="5914"/>
         <source>Floating selection status</source>
         <translation>浮动选区状态</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5826"/>
+        <location filename="../ui/main_window.py" line="5918"/>
         <source>Pencil</source>
         <translation>铅笔</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5827"/>
+        <location filename="../ui/main_window.py" line="5919"/>
         <source>Eraser</source>
         <translation>橡皮擦</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5828"/>
+        <location filename="../ui/main_window.py" line="5920"/>
         <source>Fill</source>
         <translation>填充</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5829"/>
+        <location filename="../ui/main_window.py" line="5921"/>
         <source>Line</source>
         <translation>直线</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5830"/>
+        <location filename="../ui/main_window.py" line="5922"/>
         <source>Colour picker</source>
         <translation>取色器</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5831"/>
+        <location filename="../ui/main_window.py" line="5923"/>
         <source>Rectangle</source>
         <translation>矩形</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5832"/>
+        <location filename="../ui/main_window.py" line="5924"/>
         <source>Ellipse</source>
         <translation>椭圆</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5833"/>
+        <location filename="../ui/main_window.py" line="5925"/>
         <source>Rectangle select</source>
         <translation>矩形选框</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5834"/>
+        <location filename="../ui/main_window.py" line="5926"/>
         <source>Lasso select</source>
         <translation>套索选择</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5835"/>
+        <location filename="../ui/main_window.py" line="5927"/>
         <source>Magic wand</source>
         <translation>魔棒</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5836"/>
-        <location filename="../ui/main_window.py" line="5895"/>
+        <location filename="../ui/main_window.py" line="5928"/>
+        <location filename="../ui/main_window.py" line="5987"/>
         <source>Dither</source>
         <translation>抖动</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5845"/>
+        <location filename="../ui/main_window.py" line="5937"/>
         <source>&amp;New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5846"/>
+        <location filename="../ui/main_window.py" line="5938"/>
         <source>&amp;Open…</source>
         <translation>打开…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5847"/>
+        <location filename="../ui/main_window.py" line="5939"/>
         <source>&amp;Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5848"/>
+        <location filename="../ui/main_window.py" line="5940"/>
         <source>Save &amp;As…</source>
         <translation>另存为…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5849"/>
+        <location filename="../ui/main_window.py" line="5941"/>
         <source>&amp;Export…</source>
         <translation>导出…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5850"/>
+        <location filename="../ui/main_window.py" line="5942"/>
         <source>&amp;Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5852"/>
+        <location filename="../ui/main_window.py" line="5944"/>
         <source>&amp;Connect…</source>
         <translation>连接…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5853"/>
+        <location filename="../ui/main_window.py" line="5945"/>
         <source>&amp;Disconnect</source>
         <translation>断开连接</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5854"/>
+        <location filename="../ui/main_window.py" line="5946"/>
         <source>&amp;Save to Cloud…</source>
         <translation>保存到云端…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5855"/>
+        <location filename="../ui/main_window.py" line="5947"/>
         <source>&amp;Open from Cloud…</source>
         <translation>从云端打开…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5856"/>
+        <location filename="../ui/main_window.py" line="5948"/>
         <source>&amp;Version History…</source>
         <translation>版本历史记录…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5858"/>
+        <location filename="../ui/main_window.py" line="5950"/>
         <source>Start &amp;Real-time…</source>
         <translation>开始实时协作…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5859"/>
+        <location filename="../ui/main_window.py" line="5951"/>
         <source>Stop Real-&amp;time</source>
         <translation>停止实时协作</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5860"/>
+        <location filename="../ui/main_window.py" line="5952"/>
         <source>Show &amp;Live Cursors</source>
         <translation>显示实时光标</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5861"/>
+        <location filename="../ui/main_window.py" line="5953"/>
         <source>Zoom &amp;In</source>
         <translation>放大</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5862"/>
+        <location filename="../ui/main_window.py" line="5954"/>
         <source>Zoom &amp;Out</source>
         <translation>缩小</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5863"/>
+        <location filename="../ui/main_window.py" line="5955"/>
         <source>&amp;Fit to View</source>
         <translation>适应视图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5864"/>
+        <location filename="../ui/main_window.py" line="5956"/>
         <source>Fit to &amp;Content</source>
         <translation>适应内容</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5865"/>
+        <location filename="../ui/main_window.py" line="5957"/>
         <source>Show &amp;Grid</source>
         <translation>显示网格</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5866"/>
+        <location filename="../ui/main_window.py" line="5958"/>
         <source>&amp;Snap to Grid</source>
         <translation>对齐到网格</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5867"/>
+        <location filename="../ui/main_window.py" line="5959"/>
         <source>&amp;Anti-aliasing Off</source>
         <translation>关闭抗锯齿</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5868"/>
+        <location filename="../ui/main_window.py" line="5960"/>
         <source>&amp;Tiled Mode</source>
         <translation>平铺模式</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5869"/>
+        <location filename="../ui/main_window.py" line="5961"/>
         <source>Light</source>
         <translation>浅色</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5870"/>
+        <location filename="../ui/main_window.py" line="5962"/>
         <source>Dark</source>
         <translation>深色</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5873"/>
+        <location filename="../ui/main_window.py" line="5965"/>
         <source>New Tileset from Image…</source>
         <translation>从图像新建瓦片集…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5874"/>
+        <location filename="../ui/main_window.py" line="5966"/>
         <source>New Tilemap</source>
         <translation>新建瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5875"/>
+        <location filename="../ui/main_window.py" line="5967"/>
         <source>Import Tiled JSON…</source>
         <translation>导入 Tiled JSON…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5876"/>
+        <location filename="../ui/main_window.py" line="5968"/>
         <source>Export Tiled JSON…</source>
         <translation>导出 Tiled JSON…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5877"/>
+        <location filename="../ui/main_window.py" line="5969"/>
         <source>Stamp Tool</source>
         <translation>图章工具</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5878"/>
+        <location filename="../ui/main_window.py" line="5970"/>
         <source>Place the selected tile</source>
         <translation>放置所选瓦片</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5879"/>
+        <location filename="../ui/main_window.py" line="5971"/>
         <source>Tile Eraser</source>
         <translation>瓦片橡皮擦</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5880"/>
+        <location filename="../ui/main_window.py" line="5972"/>
         <source>Clear the target cell</source>
         <translation>清除目标单元格</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5881"/>
+        <location filename="../ui/main_window.py" line="5973"/>
         <source>Rectangle Fill</source>
         <translation>矩形填充</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5883"/>
+        <location filename="../ui/main_window.py" line="5975"/>
         <source>Fill a dragged rectangle with the selected tile</source>
         <translation>用所选瓦片填充拖出的矩形</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5885"/>
+        <location filename="../ui/main_window.py" line="5977"/>
         <source>Flip Stamp Horizontal</source>
         <translation>水平翻转图章</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5886"/>
+        <location filename="../ui/main_window.py" line="5978"/>
         <source>Flip Stamp Vertical</source>
         <translation>垂直翻转图章</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5887"/>
+        <location filename="../ui/main_window.py" line="5979"/>
         <source>Rotate Stamp 90° CW</source>
         <translation>顺时针旋转图章 90°</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5891"/>
+        <location filename="../ui/main_window.py" line="5983"/>
         <source>Fille&amp;d Shapes</source>
         <translation>填充形状</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5892"/>
+        <location filename="../ui/main_window.py" line="5984"/>
         <source>&amp;Pixel Perfect</source>
         <translation>像素完美</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5893"/>
+        <location filename="../ui/main_window.py" line="5985"/>
         <source>Tolerance</source>
         <translation>容差</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5894"/>
+        <location filename="../ui/main_window.py" line="5986"/>
         <source>Magic-wand tolerance</source>
         <translation>魔棒容差</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5896"/>
+        <location filename="../ui/main_window.py" line="5988"/>
         <source>Dither mode</source>
         <translation>抖动模式</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5897"/>
+        <location filename="../ui/main_window.py" line="5989"/>
         <source>Ordered (Bayer)</source>
         <translation>有序(Bayer)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5898"/>
+        <location filename="../ui/main_window.py" line="5990"/>
         <source>Floyd–Steinberg</source>
         <translation>Floyd–Steinberg</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5899"/>
+        <location filename="../ui/main_window.py" line="5991"/>
         <source>&amp;Extract from Image…</source>
         <translation>从图像提取…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5900"/>
+        <location filename="../ui/main_window.py" line="5992"/>
         <source>Palette &amp;Swap…</source>
         <translation>调色板交换…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5902"/>
+        <location filename="../ui/main_window.py" line="5994"/>
         <source>Convert to Inde&amp;xed</source>
         <translation>转换为索引色</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5903"/>
+        <location filename="../ui/main_window.py" line="5995"/>
         <source>&amp;Convert to RGBA</source>
         <translation>转换为 RGBA</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5905"/>
+        <location filename="../ui/main_window.py" line="5997"/>
         <source>Select &amp;All</source>
         <translation>全选</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5906"/>
+        <location filename="../ui/main_window.py" line="5998"/>
         <source>&amp;Deselect</source>
         <translation>取消选择</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5907"/>
+        <location filename="../ui/main_window.py" line="5999"/>
         <source>&amp;Invert Selection</source>
         <translation>反转选区</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5908"/>
+        <location filename="../ui/main_window.py" line="6000"/>
         <source>&amp;Clear Selection</source>
         <translation>清除选区</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5910"/>
+        <location filename="../ui/main_window.py" line="6002"/>
         <source>Flip &amp;Horizontal</source>
         <translation>水平翻转</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5911"/>
+        <location filename="../ui/main_window.py" line="6003"/>
         <source>Flip &amp;Vertical</source>
         <translation>垂直翻转</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5912"/>
+        <location filename="../ui/main_window.py" line="6004"/>
         <source>Rotate 90° C&amp;W</source>
         <translation>顺时针旋转 90°</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5913"/>
+        <location filename="../ui/main_window.py" line="6005"/>
         <source>Rotate 90° &amp;CCW</source>
         <translation>逆时针旋转 90°</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5914"/>
+        <location filename="../ui/main_window.py" line="6006"/>
         <source>&amp;Scale…</source>
         <translation>缩放…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5915"/>
+        <location filename="../ui/main_window.py" line="6007"/>
         <source>Canvas S&amp;ize…</source>
         <translation>画布大小…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5916"/>
+        <location filename="../ui/main_window.py" line="6008"/>
         <source>&amp;Rotate (RotSprite)…</source>
         <translation>旋转(RotSprite)…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5918"/>
+        <location filename="../ui/main_window.py" line="6010"/>
         <source>Guides &amp;&amp; &amp;Rulers</source>
         <translation>参考线 &amp;&amp; 标尺</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5919"/>
+        <location filename="../ui/main_window.py" line="6011"/>
         <source>&amp;Isometric Grid</source>
         <translation>等距网格</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5920"/>
+        <location filename="../ui/main_window.py" line="6012"/>
         <source>&amp;Configure Isometric Grid…</source>
         <translation>配置等距网格…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5921"/>
+        <location filename="../ui/main_window.py" line="6013"/>
         <source>&amp;Perspective Grid</source>
         <translation>透视网格</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5922"/>
+        <location filename="../ui/main_window.py" line="6014"/>
         <source>Confi&amp;gure Perspective…</source>
         <translation>配置透视…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5923"/>
+        <location filename="../ui/main_window.py" line="6015"/>
         <source>&amp;New View</source>
         <translation>新建视图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5924"/>
+        <location filename="../ui/main_window.py" line="6016"/>
         <source>Reference &amp;Board</source>
         <translation>参考板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5926"/>
+        <location filename="../ui/main_window.py" line="6018"/>
         <source>&amp;File</source>
         <translation>文件</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5927"/>
+        <location filename="../ui/main_window.py" line="6019"/>
         <source>&amp;Edit</source>
         <translation>编辑</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5928"/>
+        <location filename="../ui/main_window.py" line="6020"/>
         <source>&amp;Select</source>
         <translation>选择</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5929"/>
+        <location filename="../ui/main_window.py" line="6021"/>
         <source>&amp;Image</source>
         <translation>图像</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5930"/>
+        <location filename="../ui/main_window.py" line="6022"/>
         <source>&amp;View</source>
         <translation>视图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5931"/>
+        <location filename="../ui/main_window.py" line="6023"/>
         <source>Visual Ai&amp;ds</source>
         <translation>视觉辅助</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5932"/>
+        <location filename="../ui/main_window.py" line="6024"/>
         <source>&amp;Palette</source>
         <translation>调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5933"/>
+        <location filename="../ui/main_window.py" line="6025"/>
         <source>Tile&amp;map</source>
         <translation>瓦片地图</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5934"/>
+        <location filename="../ui/main_window.py" line="6026"/>
         <source>&amp;Automation</source>
         <translation>自动化</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5935"/>
+        <location filename="../ui/main_window.py" line="6027"/>
         <source>&amp;Cloud</source>
         <translation>云端</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5936"/>
+        <location filename="../ui/main_window.py" line="6028"/>
         <source>&amp;Library</source>
         <translation>素材库</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5938"/>
+        <location filename="../ui/main_window.py" line="6030"/>
         <source>&amp;Register Active Document…</source>
         <translation>登记当前文档…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5940"/>
+        <location filename="../ui/main_window.py" line="6032"/>
         <source>Register &amp;Selection…</source>
         <translation>登记选区…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5941"/>
+        <location filename="../ui/main_window.py" line="6033"/>
         <source>&amp;Import Asset…</source>
         <translation>导入素材…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5942"/>
+        <location filename="../ui/main_window.py" line="6034"/>
         <source>&amp;Export Asset…</source>
         <translation>导出素材…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5943"/>
+        <location filename="../ui/main_window.py" line="6035"/>
         <source>Export Project &amp;Bundle…</source>
         <translation>导出项目包…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5944"/>
+        <location filename="../ui/main_window.py" line="6036"/>
         <source>I&amp;mport Project Bundle…</source>
         <translation>导入项目包…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5945"/>
+        <location filename="../ui/main_window.py" line="6037"/>
         <source>&amp;Theme</source>
         <translation>主题</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5946"/>
+        <location filename="../ui/main_window.py" line="6038"/>
         <source>La&amp;nguage</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5947"/>
+        <location filename="../ui/main_window.py" line="6039"/>
         <source>&amp;Help</source>
         <translation>帮助</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5948"/>
+        <location filename="../ui/main_window.py" line="6040"/>
         <source>&amp;User Guide</source>
         <translation>用户指南</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5949"/>
+        <location filename="../ui/main_window.py" line="6041"/>
         <source>&amp;About PixelArt Creator</source>
         <translation>关于 PixelArt Creator</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5954"/>
+        <location filename="../ui/main_window.py" line="6046"/>
         <source>Washi &amp;&amp; Kintsugi</source>
         <translation>Washi &amp;&amp; Kintsugi</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5955"/>
+        <location filename="../ui/main_window.py" line="6047"/>
         <source>Edo Night</source>
         <translation>Edo Night</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5956"/>
+        <location filename="../ui/main_window.py" line="6048"/>
         <source>Arcade Kikko</source>
         <translation>Arcade Kikko</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5962"/>
+        <location filename="../ui/main_window.py" line="6054"/>
         <source>&amp;Style</source>
         <translation>样式</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5963"/>
+        <location filename="../ui/main_window.py" line="6055"/>
         <source>Choose the visual style</source>
         <translation>选择视觉样式</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5966"/>
+        <location filename="../ui/main_window.py" line="6058"/>
         <source>Use system &amp;font</source>
         <translation>使用系统字体</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5968"/>
+        <location filename="../ui/main_window.py" line="6060"/>
         <source>Use the operating system&apos;s interface font instead of Nifen Art</source>
         <translation>使用操作系统的界面字体，而不是 Nifen Art</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5971"/>
+        <location filename="../ui/main_window.py" line="6063"/>
         <source>Pixel-perfect &amp;interface</source>
         <translation>像素完美界面</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5974"/>
+        <location filename="../ui/main_window.py" line="6066"/>
         <source>Scale the interface by whole numbers only (next launch)</source>
         <translation>仅按整数倍缩放界面(下次启动时生效)</translation>
     </message>
@@ -4480,33 +4492,33 @@
 <context>
     <name>Palette_Panel</name>
     <message>
-        <location filename="../ui/main_window.py" line="555"/>
+        <location filename="../ui/main_window.py" line="565"/>
         <source>Colour palette</source>
-        <extracomment>Stable cloud recovery-slot key for the working document when no named cloud project is active (presentation-only identifier, not a domain tuning value). A sensible starter palette for a new document (usability, not a spec value). Swatch icon edge, px (presentation-only sizing, not a domain tuning value). Filename of the app-level Favourites store under AppConfigLocation (ADR-0004). Longest edge of a RotSprite preview thumbnail, px (presentation-only sizing, not a domain tuning value — cf. _SWATCH_PX). Tool ids whose stroke WRITES the active colour to the buffer: the value written is ``ctx.paint_value()`` / ``ctx.active_color`` itself, not merely a live-preview tint. These five run under REQ-P3-UI-006 leg (2) from a completed colour-hub pick; the other six tool ids (eraser, the three selection tools, picker, dither) hide the hub&apos;s wheel/value/numeric/harmony pick surface (``set_pick_surface_visible``) and never run from a hub pick, even a Favourites activation (SC-U006-13). Tool identifiers, not numeric tuning values, so this stays a set of the tools&apos; own ``tool_id`` class attributes rather than a `constants.py` entry. FIX 3 (2026-08-24 field defect, RC-1 follow-up). Every right-hand &quot;workflow&quot; panel is tabified into ONE dock group (``_add_workflow_dock``), and a Qt tab group&apos;s minimum width is the MAXIMUM over its members&apos; own content-derived ``minimumSizeHint()`` — verified up to 766 px for one panel (probe-runtime-canvas-20260824.py). That floor overrides FIX 1&apos;s ``CANVAS_PANE_WIDTH_RATIO`` split regardless of window width, so no per-panel edit can fix it: the override has to happen once, here, at the single place every workflow dock is created. Overriding ``QWidget.setMinimumWidth()`` on the panel (verified empirically to lower ``QDockWidget.minimumSizeHint()`` even though the panel&apos;s own ``minimumSizeHint()`` is unchanged and content can clip below it — Qt&apos;s dock layout consults the explicit minimum, not the generic ``QLayoutItem.minimumSize()`` ``expandedTo`` rule) is presentation sizing, not a domain tuning value, so it stays local exactly like _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above — see the FIX-3 report note requesting this be promoted to logic/constants.py (a logic-layer surface) as e.g. ``WORKFLOW_DOCK_MIN_WIDTH_PX`` rather than reached into from here. FIX 3 (2026-08-24 field defect). Bound on ``Main_Window._settle_width()``&apos;s event-flush loop (presentation-only startup timing, not a domain tuning value — cf. _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above). Observed settling in 2 passes on the probe&apos;s offscreen run; this leaves generous headroom without risking an unbounded/hanging wait on a layout that never settles. FIX 1 (2026-08-24 field defect, RC-1 follow-up on the earlier FIX 1). The window was never given an explicit default size; Qt sized it to its layout hint, which on a real desktop happened to land the canvas at only ~10% of the window even after the FIX 1/FIX 3 dock-splitting work above, because that split is a RATIO of whatever width the window already has -- a window with no deliberate width defeats a width RATIO. Fraction of the primary screen&apos;s *available* geometry (excludes taskbars/docks) the window claims on first launch, absent any saved geometry restore (presentation-only startup sizing, not a domain tuning value -- cf. _WORKFLOW_DOCK_MIN_WIDTH_PX / _SWATCH_PX above). Report note: a candidate for promotion to logic/constants.py as e.g. DEFAULT_LAUNCH_SIZE_RATIO, exactly like that floor&apos;s own promotion note -- left local here on the same precedent.</extracomment>
+        <extracomment>Stable cloud recovery-slot key for the working document when no named cloud project is active (presentation-only identifier, not a domain tuning value). A sensible starter palette for a new document (usability, not a spec value). Swatch icon edge, px (presentation-only sizing, not a domain tuning value). Filename of the app-level Favourites store under AppConfigLocation (ADR-0004). Longest edge of a RotSprite preview thumbnail, px (presentation-only sizing, not a domain tuning value — cf. _SWATCH_PX). Tool ids whose stroke WRITES the active colour to the buffer: the value written is ``ctx.paint_value()`` / ``ctx.active_color`` itself, not merely a live-preview tint. These five run under REQ-P3-UI-006 leg (2) from a completed colour-hub pick; the other six tool ids (eraser, the three selection tools, picker, dither) hide the hub&apos;s wheel/value/numeric/harmony pick surface (``set_pick_surface_visible``) and never run from a hub pick, even a Favourites activation (SC-U006-13). Tool identifiers, not numeric tuning values, so this stays a set of the tools&apos; own ``tool_id`` class attributes rather than a `constants.py` entry. FIX 3 (2026-08-24 field defect, RC-1 follow-up). Every right-hand &quot;workflow&quot; panel is tabified into ONE dock group (``_add_workflow_dock``), and a Qt tab group&apos;s minimum width is the MAXIMUM over its members&apos; own content-derived ``minimumSizeHint()`` — verified up to 766 px for one panel (probe-runtime-canvas-20260824.py). That floor overrides FIX 1&apos;s ``CANVAS_PANE_WIDTH_RATIO`` split regardless of window width, so no per-panel edit can fix it: the override has to happen once, here, at the single place every workflow dock is created. Overriding ``QWidget.setMinimumWidth()`` on the panel (verified empirically to lower ``QDockWidget.minimumSizeHint()`` even though the panel&apos;s own ``minimumSizeHint()`` is unchanged and content can clip below it — Qt&apos;s dock layout consults the explicit minimum, not the generic ``QLayoutItem.minimumSize()`` ``expandedTo`` rule) is presentation sizing, not a domain tuning value, so it stays local exactly like _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above — see the FIX-3 report note requesting this be promoted to logic/constants.py (a logic-layer surface) as e.g. ``WORKFLOW_DOCK_MIN_WIDTH_PX`` rather than reached into from here. Object names Qt gives a dock&apos;s two title-bar buttons. Qt builds their accessible names and descriptions from its own catalogue and does not keep them current across a language switch, so ``Main_Window`` reads the active texts from a fresh dock and sets them on every dock it holds. FIX 3 (2026-08-24 field defect). Bound on ``Main_Window._settle_width()``&apos;s event-flush loop (presentation-only startup timing, not a domain tuning value — cf. _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above). Observed settling in 2 passes on the probe&apos;s offscreen run; this leaves generous headroom without risking an unbounded/hanging wait on a layout that never settles. FIX 1 (2026-08-24 field defect, RC-1 follow-up on the earlier FIX 1). The window was never given an explicit default size; Qt sized it to its layout hint, which on a real desktop happened to land the canvas at only ~10% of the window even after the FIX 1/FIX 3 dock-splitting work above, because that split is a RATIO of whatever width the window already has -- a window with no deliberate width defeats a width RATIO. Fraction of the primary screen&apos;s *available* geometry (excludes taskbars/docks) the window claims on first launch, absent any saved geometry restore (presentation-only startup sizing, not a domain tuning value -- cf. _WORKFLOW_DOCK_MIN_WIDTH_PX / _SWATCH_PX above). Report note: a candidate for promotion to logic/constants.py as e.g. DEFAULT_LAUNCH_SIZE_RATIO, exactly like that floor&apos;s own promotion note -- left local here on the same precedent.</extracomment>
         <translation>调色板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="556"/>
+        <location filename="../ui/main_window.py" line="566"/>
         <source>Palette panel</source>
         <translation>调色板面板</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="557"/>
+        <location filename="../ui/main_window.py" line="567"/>
         <source>Colour mode</source>
         <translation>颜色模式</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="562"/>
+        <location filename="../ui/main_window.py" line="572"/>
         <source>Mode: Indexed</source>
         <translation>模式: 索引</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="564"/>
+        <location filename="../ui/main_window.py" line="574"/>
         <source>Mode: RGBA</source>
         <translation>模式: RGBA</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="566"/>
+        <location filename="../ui/main_window.py" line="576"/>
         <source>Mode: —</source>
         <translation>模式: —</translation>
     </message>
@@ -6113,213 +6125,213 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>Timelapse_Controls</name>
     <message numerus="yes">
-        <location filename="../ui/timelapse_controls.py" line="435"/>
+        <location filename="../ui/timelapse_controls.py" line="459"/>
         <source>%n frame(s) were dropped because the edits they recorded were undone and replaced.</source>
-        <extracomment>A Document -&gt; RGBA ``ndarray`` renderer (e.g. wrapping ``blend.composite_stack``), injected by the host rather than authored here (S11 — no domain/composite maths in this widget). Returns the currently active document for a bound ``QUndoStack`` (S11 — this widget reads it, it never derives it). Emitted with the current frame count after a record / load / reset. Emitted with one reconstructed RGBA ``ndarray`` per displayed frame, whichever substrate served it (in-session or a loaded payload). Emitted ``True`` while document edits must be refused (playing or paused mid-sequence), ``False`` once playback stops or completes. Emitted with the number of frames dropped by a discarded branch (REQ-P9-UI-021), once per occurrence. The per-recording identity half (REQ-P9-LOGIC-022; plan §10.1) — one :mod:`secrets` draw, minted once per recording (here, and again on every :meth:`reset`). Never an adversarial-strength token (``TIMELAPSE_RECORDING_ID_BYTES``&apos; own docstring): it only has to not collide, and it is paid for on every frame. The monotone ordinal half — only ever ``+= 1``, never reset, rewound, or derived from ``len(session.frames)``: every rewrite path rebuilds the frames *tuple*, and a counter living inside it would rewind with it (plan §10.1). The id of the document this session was recorded against (REQ-P9-UI-020) — ``None`` until the first frame is recorded. The id of the document currently bound (the active tab). stack index -&gt; the FrameId minted the last time that index was reached forward (plan §10.2). On every forward index change to ``i``, every entry with key ``&gt;= i`` is evicted **before** any new mint — an event-time observation, exact because nothing has been reused yet, never a resolution-time inference from a count. Its value set is both the surviving-identity set passed to :func:`~pixelart_creator.logic.timelapse.drop_discarded` and the live HISTORY extent handed to :class:`~pixelart_creator.ui.timelapse_playback.History_Document_Provider`. Set by :meth:`load_reopened_recording` when reviewing a loaded, cross-session payload rather than the live in-session history. ``True`` only while this widget is itself driving the bound ``QUndoStack`` through a provider (a historical render or a save&apos;s payload snapshot pass) — every ``indexChanged`` this causes is this widget&apos;s own bookkeeping, never a user commit, and must not be recorded or misread as a discard boundary (D1 fix; see ``_render_all``/``_build_payload_tables``).</extracomment>
+        <extracomment>A Document -&gt; RGBA ``ndarray`` renderer (e.g. wrapping ``blend.composite_stack``), injected by the host rather than authored here (S11 — no domain/composite maths in this widget). Returns the currently active document for a bound ``QUndoStack`` (S11 — this widget reads it, it never derives it). Emitted with the current frame count after a record / load / reset. Emitted with one reconstructed RGBA ``ndarray`` per displayed frame, whichever substrate served it (in-session or a loaded payload). Emitted ``True`` while document edits must be refused (playing or paused mid-sequence), ``False`` once playback stops or completes. Emitted with the number of frames dropped by a discarded branch (REQ-P9-UI-021), once per occurrence. The per-recording identity half (REQ-P9-LOGIC-022; plan §10.1) — one :mod:`secrets` draw, minted once per recording (here, and again on every :meth:`reset`). Never an adversarial-strength token (``TIMELAPSE_RECORDING_ID_BYTES``&apos; own docstring): it only has to not collide, and it is paid for on every frame. The monotone ordinal half — only ever ``+= 1``, never reset, rewound, or derived from ``len(session.frames)``: every rewrite path rebuilds the frames *tuple*, and a counter living inside it would rewind with it (plan §10.1). The plain-function slot connected to the bound stack&apos;s ``indexChanged``: kept so :meth:`bind_undo_stack` can disconnect exactly it. It reaches this widget only through a weak reference, so the stack never holds a bound method of this widget (a bound method connected to a stack the widget does not own is a teardown hazard; a plain function is the measured-safe shape). The id of the document this session was recorded against (REQ-P9-UI-020) — ``None`` until the first frame is recorded. The id of the document currently bound (the active tab). stack index -&gt; the FrameId minted the last time that index was reached forward (plan §10.2). On every forward index change to ``i``, every entry with key ``&gt;= i`` is evicted **before** any new mint — an event-time observation, exact because nothing has been reused yet, never a resolution-time inference from a count. Its value set is both the surviving-identity set passed to :func:`~pixelart_creator.logic.timelapse.drop_discarded` and the live HISTORY extent handed to :class:`~pixelart_creator.ui.timelapse_playback.History_Document_Provider`. Set by :meth:`load_reopened_recording` when reviewing a loaded, cross-session payload rather than the live in-session history. ``True`` only while this widget is itself driving the bound ``QUndoStack`` through a provider (a historical render or a save&apos;s payload snapshot pass) — every ``indexChanged`` this causes is this widget&apos;s own bookkeeping, never a user commit, and must not be recorded or misread as a discard boundary (D1 fix; see ``_render_all``/``_build_payload_tables``).</extracomment>
         <translation>
             <numerusform>有 %n 帧已被丢弃，因为它们所记录的编辑已被撤销并被替换</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="469"/>
+        <location filename="../ui/timelapse_controls.py" line="493"/>
         <source>Recording stopped</source>
         <translation>录制已停止</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="471"/>
+        <location filename="../ui/timelapse_controls.py" line="495"/>
         <source>Recording was stopped because it reached the maximum number of frames. The frames already recorded are kept. Save this recording, or reset it to start a new one.</source>
         <translation>录制因达到帧数上限而停止。已录制的帧会保留。请保存此录制，或将其重置以开始新的录制。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="543"/>
+        <location filename="../ui/timelapse_controls.py" line="567"/>
         <source>Different document</source>
         <translation>不同的文档</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="545"/>
+        <location filename="../ui/timelapse_controls.py" line="569"/>
         <source>This recording belongs to a different document. Switch to that document to resume it, or reset first to start a new one here.</source>
         <translation>此录制属于另一个文档。请切换到该文档以继续录制，或先重置以在此处开始新的录制。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="562"/>
+        <location filename="../ui/timelapse_controls.py" line="586"/>
         <source>Save Timelapse</source>
         <translation>保存延时回放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="564"/>
-        <location filename="../ui/timelapse_controls.py" line="678"/>
+        <location filename="../ui/timelapse_controls.py" line="588"/>
+        <location filename="../ui/timelapse_controls.py" line="702"/>
         <source>Timelapse (*.pixtimelapse)</source>
         <translation>延时回放(*.pixtimelapse)</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="573"/>
-        <location filename="../ui/timelapse_controls.py" line="591"/>
-        <location filename="../ui/timelapse_controls.py" line="608"/>
+        <location filename="../ui/timelapse_controls.py" line="597"/>
+        <location filename="../ui/timelapse_controls.py" line="615"/>
+        <location filename="../ui/timelapse_controls.py" line="632"/>
         <source>Save failed</source>
         <translation>保存失败</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="575"/>
+        <location filename="../ui/timelapse_controls.py" line="599"/>
         <source>This recording could not be saved because a recorded state could not be reconstructed from the current history.</source>
         <translation>此录制无法保存，因为无法从当前历史记录重建某个已录制的状态</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="593"/>
+        <location filename="../ui/timelapse_controls.py" line="617"/>
         <source>This recording was not saved because it is too large. Nothing was written. Discard some frames and try again.</source>
         <translation>此录制因过大而未保存，未写入任何内容。请丢弃部分帧后重试。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="610"/>
+        <location filename="../ui/timelapse_controls.py" line="634"/>
         <source>This recording could not be saved. The file could not be written, or its data could not be encoded.</source>
         <translation>无法保存此录制。无法写入文件，或无法对其数据进行编码。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="676"/>
+        <location filename="../ui/timelapse_controls.py" line="700"/>
         <source>Open Timelapse</source>
         <translation>打开延时回放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="693"/>
+        <location filename="../ui/timelapse_controls.py" line="717"/>
         <source>Open failed</source>
         <translation>打开失败</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="695"/>
+        <location filename="../ui/timelapse_controls.py" line="719"/>
         <source>This file could not be opened. It is missing, unreadable, or not a valid timelapse recording.</source>
         <translation>无法打开此文件。文件缺失、无法读取，或不是有效的延时回放录制。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="754"/>
+        <location filename="../ui/timelapse_controls.py" line="778"/>
         <source>There is nothing recorded to play yet.</source>
         <translation>还没有可播放的录制内容</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="761"/>
+        <location filename="../ui/timelapse_controls.py" line="785"/>
         <source>This recording belongs to a different document. Switch to that document to play it.</source>
         <translation>此录制属于另一个文档。请切换到该文档以播放它。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="766"/>
+        <location filename="../ui/timelapse_controls.py" line="790"/>
         <source>Playback is not available yet.</source>
         <translation>播放尚不可用</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="782"/>
+        <location filename="../ui/timelapse_controls.py" line="806"/>
         <source>This recording was saved in a form that cannot be replayed.</source>
         <translation>此录制的保存形式无法重新播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="787"/>
+        <location filename="../ui/timelapse_controls.py" line="811"/>
         <source>This recording&apos;s saved data is incomplete and cannot be fully replayed.</source>
         <translation>此录制的已保存数据不完整，无法完整重新播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="793"/>
+        <location filename="../ui/timelapse_controls.py" line="817"/>
         <source>Some recorded frames are no longer reachable in the current history and cannot be played.</source>
         <translation>部分已录制的帧在当前历史记录中已无法访问，因此无法播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="798"/>
+        <location filename="../ui/timelapse_controls.py" line="822"/>
         <source>This recording&apos;s history no longer matches; it cannot be replayed from here.</source>
         <translation>此录制的历史记录已不再匹配，无法从此处重新播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="812"/>
+        <location filename="../ui/timelapse_controls.py" line="836"/>
         <source>This recording was saved in an earlier form whose frames cannot be told apart reliably, so it will not be replayed.</source>
         <translation>此录制是以较早的形式保存的，其帧无法可靠地区分，因此不会重新播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="815"/>
+        <location filename="../ui/timelapse_controls.py" line="839"/>
         <source>This recording cannot be played.</source>
         <translation>无法播放此录制</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="845"/>
+        <location filename="../ui/timelapse_controls.py" line="869"/>
         <source>Cannot play</source>
         <translation>无法播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="853"/>
+        <location filename="../ui/timelapse_controls.py" line="877"/>
         <source>Playback failed</source>
         <translation>播放失败</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="854"/>
+        <location filename="../ui/timelapse_controls.py" line="878"/>
         <source>This recording could not be replayed.</source>
         <translation>无法重新播放此录制</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="941"/>
+        <location filename="../ui/timelapse_controls.py" line="965"/>
         <source>Frame {0} of {1}</source>
         <translation>第 {0} 帧，共 {1} 帧</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="946"/>
+        <location filename="../ui/timelapse_controls.py" line="970"/>
         <source>Recorded frames: {0}</source>
         <translation>已录制的帧: {0}</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="978"/>
+        <location filename="../ui/timelapse_controls.py" line="1002"/>
         <source>Stop Recording</source>
         <translation>停止录制</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="978"/>
+        <location filename="../ui/timelapse_controls.py" line="1002"/>
         <source>Record</source>
         <translation>录制</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="983"/>
+        <location filename="../ui/timelapse_controls.py" line="1007"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="983"/>
+        <location filename="../ui/timelapse_controls.py" line="1007"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="987"/>
+        <location filename="../ui/timelapse_controls.py" line="1011"/>
         <source>Timelapse</source>
         <translation>延时回放</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="988"/>
+        <location filename="../ui/timelapse_controls.py" line="1012"/>
         <source>Timelapse controls</source>
         <translation>延时回放控件</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="989"/>
+        <location filename="../ui/timelapse_controls.py" line="1013"/>
         <source>Save…</source>
         <translation>保存…</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="990"/>
+        <location filename="../ui/timelapse_controls.py" line="1014"/>
         <source>Open…</source>
         <translation>打开…</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="991"/>
+        <location filename="../ui/timelapse_controls.py" line="1015"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="992"/>
+        <location filename="../ui/timelapse_controls.py" line="1016"/>
         <source>Timelapse position</source>
         <translation>延时回放位置</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="993"/>
+        <location filename="../ui/timelapse_controls.py" line="1017"/>
         <source>Playback speed</source>
         <translation>播放速度</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="998"/>
+        <location filename="../ui/timelapse_controls.py" line="1022"/>
         <source>Playback refusal reason</source>
         <translation>播放被拒绝的原因</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="999"/>
+        <location filename="../ui/timelapse_controls.py" line="1023"/>
         <source>Recorded frame count</source>
         <translation>已录制的帧数</translation>
     </message>
@@ -6527,7 +6539,7 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>User_Guide_Dialog</name>
     <message>
-        <location filename="../ui/user_guide.py" line="509"/>
+        <location filename="../ui/user_guide.py" line="519"/>
         <source>Could not load this topic:
 
 %1</source>
@@ -6537,7 +6549,7 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 %1</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="568"/>
+        <location filename="../ui/user_guide.py" line="578"/>
         <source>The User Guide content could not be loaded:
 
 %1</source>
@@ -6546,38 +6558,38 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 %1</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="571"/>
+        <location filename="../ui/user_guide.py" line="581"/>
         <source>The User Guide content could not be loaded.</source>
         <translation>无法加载用户指南内容</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="711"/>
-        <location filename="../ui/user_guide.py" line="712"/>
+        <location filename="../ui/user_guide.py" line="721"/>
+        <location filename="../ui/user_guide.py" line="722"/>
         <source>User Guide</source>
         <translation>用户指南</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="713"/>
+        <location filename="../ui/user_guide.py" line="723"/>
         <source>Search the guide…</source>
         <translation>搜索指南…</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="714"/>
+        <location filename="../ui/user_guide.py" line="724"/>
         <source>Search the guide</source>
         <translation>搜索指南</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="715"/>
+        <location filename="../ui/user_guide.py" line="725"/>
         <source>Guide contents</source>
         <translation>指南目录</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="716"/>
+        <location filename="../ui/user_guide.py" line="726"/>
         <source>Search results</source>
         <translation>搜索结果</translation>
     </message>
     <message>
-        <location filename="../ui/user_guide.py" line="717"/>
+        <location filename="../ui/user_guide.py" line="727"/>
         <source>Guide content</source>
         <translation>指南内容</translation>
     </message>

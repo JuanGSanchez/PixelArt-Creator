@@ -739,6 +739,16 @@ def _drive_import_box(env: Env, kind: str) -> str:
     return _warning_text(env)
 
 
+def _drive_open_box(env: Env, kind: str) -> str:
+    """Report a project that could not be opened through the window's own handler."""
+    window = _window(env)
+    env.boxes.clear()
+    window._notify_open_error(
+        str(env.tmp_path / "project.pixproj"), plant(ProjectIOError, kind)
+    )
+    return _warning_text(env)
+
+
 def _drive_export_summary(env: Env, kind: str) -> str:
     """Fail one export target on the window's controller; read the summary box."""
     window = _window(env)
@@ -991,6 +1001,12 @@ SURFACES: Tuple[Surface, ...] = (
         "main_window.py",
         ("Could not import %1:\n%2",),
         _drive_import_box,
+    ),
+    Surface(
+        "open failed box",
+        "main_window.py",
+        ("Could not open %1:\n%2",),
+        _drive_open_box,
     ),
     Surface(
         "export summary box",

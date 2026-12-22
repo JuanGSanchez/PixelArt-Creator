@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -161,6 +162,37 @@ def test_load_invalid_json(tmp_path):
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(pio.ProjectIOError):
         pio.load_project(bad)
+
+
+# Far beyond every interpreter's nesting limit (the pure-Python limit is 1000 by
+# default; the C scanner's own guard is fixed per build and never above ~10000),
+# so the decoder always stops with a RecursionError raised by the interpreter's
+# own guard -- the recursion limit is never raised here, so nothing can overflow
+# the native stack on any platform.
+_TOO_DEEP_NESTING = 100_000
+# One digit past the interpreter's int<->str conversion limit (4300 by default),
+# read from the running interpreter so a changed default is followed.
+_TOO_MANY_DIGITS = max(getattr(sys, "get_int_max_str_digits", lambda: 4300)(), 4300) + 1
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(b"\xff\xfe\x00{", id="bytes-not-utf8"),
+        pytest.param(
+            b"[" * _TOO_DEEP_NESTING + b"]" * _TOO_DEEP_NESTING,
+            id="json-nested-too-deep",
+        ),
+        pytest.param(b"[" + b"9" * _TOO_MANY_DIGITS + b"]", id="json-integer-too-long"),
+    ],
+)
+def test_load_project_bundle_reports_undecodable_file_as_project_io_error(
+    tmp_path, raw
+):
+    bad = tmp_path / "undecodable.pixproj"
+    bad.write_bytes(raw)
+    with pytest.raises(pio.ProjectIOError):
+        pio.load_project_bundle(bad)
 
 
 def test_load_non_object_json(tmp_path):

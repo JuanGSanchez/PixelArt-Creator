@@ -192,7 +192,15 @@ def _serialise_tileset(tileset: Tileset) -> Dict[str, Any]:
 
 
 def _serialise_tilemap_layer(layer: TilemapLayer) -> Dict[str, Any]:
-    """Serialise one tilemap layer (display + logical chunks; auto-tile ruleset)."""
+    """Serialise one tilemap layer (display + logical chunks; auto-tile ruleset).
+
+    The logical plane is written whenever the layer has an auto-tile ruleset
+    or the plane holds at least one painted chunk. Switching auto-tile off
+    leaves the plane in memory, so it must reach the file as well; the ruleset
+    key is still written only while a ruleset is set. A plane that holds no
+    chunk (all-zero chunks are dropped by the grid) writes no key, so a layer
+    that never had auto-tile serialises exactly as before.
+    """
     out: Dict[str, Any] = {
         "name": layer.name,
         "visible": layer.visible,
@@ -207,10 +215,12 @@ def _serialise_tilemap_layer(layer: TilemapLayer) -> Dict[str, Any]:
             "terrain_gid": layer.autotile.terrain_gid,
             "frame_gids": list(layer.autotile.frame_gids),
         }
-        out["logical_chunks"] = [
-            {"cx": cx, "cy": cy, "data": _encode_u32(chunk)}
-            for (cx, cy), chunk in layer._logical_chunk_items()
-        ]
+    logical = [
+        {"cx": cx, "cy": cy, "data": _encode_u32(chunk)}
+        for (cx, cy), chunk in layer._logical_chunk_items()
+    ]
+    if layer.autotile is not None or logical:
+        out["logical_chunks"] = logical
     return out
 
 
@@ -911,7 +921,7 @@ def _parse_tilemap_layer(data: Any) -> TilemapLayer:
         name, visible=visible, opacity=float(opacity), autotile=ruleset
     )
     _apply_chunks(layer._display, data.get("display_chunks", []))
-    if ruleset is not None:
+    if ruleset is not None or "logical_chunks" in data:
         _apply_chunks(layer._logical, data.get("logical_chunks", []))
     return layer
 
@@ -1084,11 +1094,11 @@ def _read_payload(path: Union[str, Path]) -> Dict[str, Any]:
     target = Path(path)
     try:
         text = target.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ProjectIOError(f"cannot read {target}: {exc}") from exc
     try:
         payload = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ProjectIOError(f"{target} is not valid JSON: {exc}") from exc
     return payload
 

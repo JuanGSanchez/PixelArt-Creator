@@ -3156,7 +3156,12 @@ class Main_Window(QMainWindow):
             except (FileImportError, ProjectIOError) as exc:
                 # Corrupt / malformed / oversized / invalid project → error notice,
                 # state left intact, batch continues (REQ-DDI-UI-007, SC-U008-3).
-                self._notify_import_error(path, exc)
+                # The KIND of the file picks the notice, never the exception type:
+                # a dropped project that cannot be opened gets the open notice.
+                if file_type is FileType.PROJECT:
+                    self._notify_open_error(path, exc)
+                else:
+                    self._notify_import_error(path, exc)
 
     def _import_image_drop(self, path: str) -> None:
         """IMAGE drop → decode to RGBA and open as a NEW document tab (UI-003).
@@ -3377,6 +3382,25 @@ class Main_Window(QMainWindow):
             self,
             self.tr("Import Failed"),
             self.tr("Could not import %1:\n%2")
+            .replace("%1", Path(path).name)
+            .replace(
+                "%2",
+                failure_messages.failure_text(
+                    failure_messages.logged_failure_kind(exc)
+                ),
+            ),
+        )
+
+    def _notify_open_error(self, path: str, exc: Exception) -> None:
+        """Surface a project that could not be opened, without crashing.
+
+        Used by File > Open and by a dropped project file; dropped images and
+        palettes keep :meth:`_notify_import_error`.
+        """
+        QMessageBox.warning(
+            self,
+            self.tr("Open Failed"),
+            self.tr("Could not open %1:\n%2")
             .replace("%1", Path(path).name)
             .replace(
                 "%2",
@@ -4309,7 +4333,10 @@ class Main_Window(QMainWindow):
             self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
         )
         if path:
-            self.open_document(path)
+            try:
+                self.open_document(path)
+            except ProjectIOError as exc:
+                self._notify_open_error(path, exc)
 
     def _on_save(self) -> None:
         self._on_save_as()
