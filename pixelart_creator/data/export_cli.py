@@ -26,10 +26,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from pixelart_creator.data.export_io import write_engine_preset, write_export
-from pixelart_creator.data.project_io import ProjectIOError, load_project
+from pixelart_creator.data.project_io import (
+    ProjectIOError,
+    group_masks_removed_message,
+    load_project,
+)
 from pixelart_creator.logic.atlas import AtlasError
 from pixelart_creator.logic.export import (
     EnginePreset,
@@ -125,15 +129,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     preset, if requested), and maps failures to exit codes: ``0`` ok /
     ``1`` :class:`ExportError`/:class:`AtlasError`/write error /
     ``2`` bad args or :class:`ProjectIOError`.
+
+    If loading removed group masks that did not match the canvas size, the
+    message naming those groups is written to standard error once, right after
+    the load and before the export. It does not change the exit code.
     """
     parser = build_parser()
     args = parser.parse_args(argv)  # argparse exits 2 on a bad grammar itself.
 
+    removed_masks: List[str] = []
     try:
-        document = load_project(args.input)
+        document = load_project(args.input, removed_group_masks=removed_masks)
     except ProjectIOError as exc:
         sys.stderr.write(f"pixelart-export: input error: {exc}\n")
         return _EXIT_BAD_ARGS
+    if removed_masks:
+        sys.stderr.write(group_masks_removed_message(removed_masks) + "\n")
 
     try:
         request = _build_request(args)

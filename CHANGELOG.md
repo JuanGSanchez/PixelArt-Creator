@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The minimum supported PySide6 is raised from 6.6 to **6.10.1** (`pyproject.toml` now declares `PySide6>=6.10.1`). This affects installs from source or with pip: to upgrade, use PySide6 6.10.1 or newer.
 
+### Known limitations
+
+- Painting a large area on a very large canvas is slow, and the 16 ms frame budget is not met there (REQ-P4-UI-015). In timings on a 7680 × 4320 canvas, the smallest painted squares over the budget were about 96 px on a side in a document with six layer groups, 192 px with nested groups and 256 px with no group; the slowest case took about one second. Painting a group's mask is among the slow cases. The times come from one Windows machine and do not include the screen repaint. The budget is unchanged, and the repair is left to later work.
+
 ## [0.5.0] - 2026-11-25
 
 ### Added

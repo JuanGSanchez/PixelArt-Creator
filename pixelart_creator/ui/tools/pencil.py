@@ -78,7 +78,7 @@ class PencilTool(Tool):
             return
         coords = self._stroke.pencil(x, y, self.value(ctx))
         self._plot_segment(coords, ctx)
-        ctx.scene.refresh_rect(bounding_rect({(x, y)}))
+        ctx.scene.refresh_rect(bounding_rect({(x, y)}), ctx.buffer)
 
     def on_move(self, x: int, y: int, ctx: ToolContext) -> None:
         """Plot the segment from the last point to (x, y), continuing the stroke."""
@@ -92,7 +92,7 @@ class PencilTool(Tool):
             return
         coords = self._stroke.line(lx, ly, x, y, self.value(ctx))
         self._plot_segment(coords, ctx)
-        ctx.scene.refresh_rect(bounding_rect({(lx, ly), (x, y)}))
+        ctx.scene.refresh_rect(bounding_rect({(lx, ly), (x, y)}), ctx.buffer)
         self._last = (x, y)
 
     def _plot_tiled(self, raw_coords: List[Coord], ctx: ToolContext) -> None:
@@ -116,7 +116,7 @@ class PencilTool(Tool):
             for c in wrapped:
                 if not self._raw or self._raw[-1] != c:
                     self._raw.append(c)
-        ctx.scene.refresh_rect(bounding_rect(set(wrapped)))
+        ctx.scene.refresh_rect(bounding_rect(set(wrapped)), ctx.buffer)
 
     def on_release(self, x: int, y: int, ctx: ToolContext) -> None:
         """Commit the stroke as one undoable command, in the active drawing mode."""

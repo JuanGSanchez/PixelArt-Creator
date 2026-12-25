@@ -268,7 +268,7 @@ def _apply_whole_document_transform(
 
 
 class TestScCsdD001Scale:
-    """SC-CSD-D001-1: a scaled document round-trips through pxproj.
+    """SC-CSD-D001-1: a scaled document round-trips through pixproj.
 
     DEFECT: proven to fail pre-fix in a scratch reconstruction (accompanying
     report) -- "layer payload is 12288 bytes, expected 49152" -- because the
@@ -310,7 +310,7 @@ class TestScCsdD001Scale:
 
 
 class TestScCsdD002Rotate90:
-    """SC-CSD-D002-1: a rotated document round-trips through pxproj, PIXEL-identical.
+    """SC-CSD-D002-1: a rotated document round-trips through pixproj, PIXEL-identical.
 
     DEFECT: proven to fail pre-fix in a scratch reconstruction (accompanying
     report). Against the pre-fix seam the load SUCCEEDS (64*48*4 ==
@@ -364,7 +364,7 @@ class TestScCsdD002Rotate90:
 
 
 class TestScCsdD003RotSprite:
-    """SC-CSD-D003-1: RotSprite continues to round-trip through pxproj.
+    """SC-CSD-D003-1: RotSprite continues to round-trip through pixproj.
 
     GUARD -- passes today, must keep passing. RotSprite was already applied
     per-layer (dimension-preserving) and never depended on the shared
@@ -393,7 +393,7 @@ class TestScCsdD003RotSprite:
 
 
 class TestScCsdD004Flip:
-    """SC-CSD-D004-1: a flipped document round-trips through pxproj, pixel-identical.
+    """SC-CSD-D004-1: a flipped document round-trips through pixproj, pixel-identical.
 
     GUARD -- passes today. A flip preserves every payload length at every
     aspect ratio, so the decoder's length check can never be tripped here;

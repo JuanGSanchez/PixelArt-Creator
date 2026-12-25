@@ -29,6 +29,13 @@
 #     dense (pathological, every-pixel-every-layer non-normal) is profiled for
 #     the record and is deliberately NOT gated (accepted off-thread cold cost,
 #     spec REQ-P12-LOGIC-001). Qt-FREE: numpy + logic only, NO PySide6.
+#   --group-paint: painting inside layer groups. Times the REAL, SHIPPED
+#     CanvasScene.refresh_rect — what the GUI thread runs on each segment of a
+#     stroke — vs FRAME_BUDGET_MS, over every combination of document shape,
+#     stroke target, rectangle size (1, 64, 512, or those of --rect-sizes) and
+#     new / repeated rectangle, on partly transparent content. The call hands
+#     over the rectangle and the buffer just written, or the rectangle alone on
+#     a tree whose refresh_rect takes nothing else. Requires PySide6.
 # FLAVOUR: standalone
 # LOCATION: scripts/perf_profile.py
 # INVOKED BY: render-performance work, for frame-budget profiling; the
@@ -42,6 +49,12 @@
 # ENTRYPOINT (composite): python scripts/perf_profile.py --composite
 #             [--layers 8] [--region-size 16] [--ceiling-ms 200.0]
 #             [--width 7680] [--height 4320] [--frames 30]
+# ENTRYPOINT (group paint): python scripts/perf_profile.py --group-paint
+#             [--width 7680] [--height 4320] [--frames 30] [--budget-ms 16.0]
+#             [--rect-sizes 1 64 512]
+#             (each canvas side must be larger than the largest rectangle size,
+#             so at least 513 px by default: every rectangle has to be able to
+#             move)
 # INPUTS: all CLI args optional; defaults come from logic.constants when
 #   importable (MAX_CANVAS_WIDTH/HEIGHT, TILE_SIZE, FRAME_BUDGET_MS,
 #   COMPOSITE_REGION_CEILING_MS), else the literal fallbacks above.
@@ -51,6 +64,14 @@
 #   stdout (composite): JSON {"mode":"composite","median_ms","p95_ms",
 #                 "ceiling_ms","frame_budget_ms","within_ceiling","frames",
 #                 "layers","scenario":{...}}.
+#   stdout (group paint): JSON {"mode":"group-paint","budget_ms","frames",
+#                 "within_budget","cases_over_budget","cases":[{"shape",
+#                 "stroke","size","rect":"new"|"repeated","median_ms","p95_ms",
+#                 "budget_ms","within_budget"}, ...],"scenario":{...}}. The
+#                 top-level verdict is within budget only if EVERY case is.
+#                 scenario["buffer_named"] is true where the timed call handed
+#                 over the written buffer, false where it handed over the
+#                 rectangle alone.
 #   stderr: human summary. exit code per EXIT CODES.
 # EXIT CODES: 0 within budget/ceiling -> COMPLETED ; 1 over budget/ceiling ->
 #   FAILED (an over-limit result is real and actionable, not a crash) ; 2 error
@@ -81,6 +102,7 @@
 #   QGraphicsView docs; asset-templates.md §Script.
 # =============================================================================
 import argparse
+import inspect
 import json
 import math
 import os
@@ -1831,6 +1853,242 @@ def _run_tiling(args):
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# Group-paint mode — the REAL CanvasScene.refresh_rect, painting inside groups #
+# --------------------------------------------------------------------------- #
+# One segment of a stroke = the tool writes into one buffer, then calls
+# CanvasScene.refresh_rect with the rectangle and, where the method takes it,
+# that buffer. Only the call is timed (drop, region recomposite, item update);
+# the write happens outside the timer. No view is attached, so a view's repaint
+# is not part of the figure.
+#   "new"      — the rectangle differs from the one asked for by the call before.
+#   "repeated" — the same rectangle as the call before (a stroke that stays or
+#                returns), where a stored group picture could be asked for again.
+# Every layer is filled over the whole canvas with partial alpha, so neither the
+# opaque nor the empty-region shortcut of the compositor applies. The scene's
+# full composite is computed before timing, as it is in the running window.
+_GP_WARMUP = 2
+_GP_RECT_SIZES = (1, 64, 512)
+_GP_SIBLING_GROUPS = 4
+_GP_SIBLING_LAYERS = 4
+_GP_ALPHA = 128
+_GP_STROKE_ALPHAS = (96, 160)  # alternated, so each write changes the pixels
+_GP_GROUP_STROKES = (
+    "inner-group-mask",
+    "outer-group-mask",
+    "layer-mask",
+    "layer-pixels",
+)
+_GP_STROKES = {
+    "a": ("layer-pixels", "layer-mask"),
+    "b": _GP_GROUP_STROKES,
+    "c": _GP_GROUP_STROKES,
+}
+_GP_SHAPES = {
+    "a": "Background + masked layer L1, no group",
+    "b": "Background + G1 > G2 > L1, all three masked",
+    "c": "shape b + 4 top-level groups of 4 visible layers each",
+}
+
+
+def _gp_build(shape, width, height):
+    """Build one document shape.
+
+    Returns the document and, for each stroke of the shape, the buffer that
+    stroke writes into.
+    """
+    from pixelart_creator.logic.document import Document
+    from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
+
+    def _mask():
+        return PixelBuffer(
+            width, height, ColorMode.RGBA, fill=(255, 255, 255, _GP_ALPHA)
+        )
+
+    document = Document(width, height)
+    nodes = document.frames[0].layers
+    nodes[0].buffer.fill((40, 90, 220, _GP_ALPHA))
+    layer = document.add_layer("L1")
+    layer.buffer.fill((230, 30, 30, _GP_ALPHA))
+    layer.mask = _mask()
+    targets = {"layer-pixels": layer.buffer, "layer-mask": layer.mask}
+    if shape != "a":
+        # Wrapping node 1 twice gives G1 > G2 > L1.
+        for name, stroke in (("G2", "inner-group-mask"), ("G1", "outer-group-mask")):
+            document.make_group_command([1], name=name).execute()
+            nodes[1].mask = targets[stroke] = _mask()
+    if shape == "c":
+        for group in range(_GP_SIBLING_GROUPS):
+            first = len(nodes)
+            for index in range(_GP_SIBLING_LAYERS):
+                extra = document.add_layer("S%d.%d" % (group + 1, index + 1))
+                extra.buffer.fill((group * 60, index * 60, 120, _GP_ALPHA))
+            document.make_group_command(
+                list(range(first, len(nodes))), name="S%d" % (group + 1)
+            ).execute()
+    return document, targets
+
+
+def _gp_origins(count, width, height, size):
+    """Return ``count`` rectangle origins, each unlike the one before it."""
+    span_x, span_y = width - size + 1, height - size + 1  # both >= 2
+    origins = []
+    for i in range(count):
+        x = (i * _ORIGIN_STRIDE_X) % span_x
+        y = (i * _ORIGIN_STRIDE_Y) % span_y
+        if origins and origins[-1] == (x, y):
+            x = (x + 1) % span_x
+        origins.append((x, y))
+    return origins
+
+
+def _gp_takes_buffer():
+    """Whether this tree's ``refresh_rect`` takes the written buffer as well."""
+    from pixelart_creator.ui.canvas_scene import CanvasScene
+
+    try:  # self, rectangle, buffer
+        inspect.signature(CanvasScene.refresh_rect).bind(None, None, None)
+    except TypeError:
+        return False
+    return True
+
+
+def _gp_time_shape(shape, args, app, sizes, buffer_named):
+    """Time every stroke, size and rectangle kind on one document shape."""
+    from PySide6.QtCore import QRectF
+
+    from pixelart_creator.ui.canvas_scene import CanvasScene
+
+    width, height = args.width, args.height
+    document, targets = _gp_build(shape, width, height)
+    scene = CanvasScene(document)
+    scene.refresh_all()  # the composite a shown window already holds
+    app.processEvents()
+    cases = []
+    for stroke in _GP_STROKES[shape]:
+        target = targets[stroke]
+        red, green, blue = (255, 255, 255) if "mask" in stroke else (10, 200, 60)
+        for size in sizes:
+            for kind in ("new", "repeated"):
+                count = _GP_WARMUP + args.frames
+                if kind == "new":
+                    origins = _gp_origins(count, width, height, size)
+                else:
+                    origins = [((width - size) // 2, (height - size) // 2)] * count
+                samples = []
+                for i, (x, y) in enumerate(origins):
+                    alpha = _GP_STROKE_ALPHAS[i % 2]
+                    target.data[y : y + size, x : x + size] = (red, green, blue, alpha)
+                    rect = QRectF(x, y, size, size)
+                    call = (rect, target) if buffer_named else (rect,)
+                    t0 = time.perf_counter()
+                    scene.refresh_rect(*call)
+                    t1 = time.perf_counter()
+                    if i >= _GP_WARMUP:
+                        samples.append((t1 - t0) * 1000.0)
+                    app.processEvents()  # drain the queued update, untimed
+                samples.sort()
+                median = _percentile(samples, 0.5)
+                cases.append(
+                    {
+                        "shape": shape,
+                        "stroke": stroke,
+                        "size": size,
+                        "rect": kind,
+                        "median_ms": round(median, 4),
+                        "p95_ms": round(_percentile(samples, 0.95), 4),
+                        "budget_ms": args.budget_ms,
+                        "within_budget": median <= args.budget_ms,
+                    }
+                )
+    scene.shutdown_prewarm()
+    return cases
+
+
+def _run_group_paint(args):
+    """Profile ``CanvasScene.refresh_rect`` while painting inside layer groups.
+
+    Returns 0 (every case's median <= budget), 1 (at least one case over), 2
+    (invalid input, PySide6 unavailable or construction/render error).
+    """
+    # A size given twice is measured once; the order given is kept.
+    sizes = tuple(dict.fromkeys(args.rect_sizes or _GP_RECT_SIZES))
+    if min(sizes) < 1:
+        sys.stderr.write(
+            "perf_profile: group-paint needs rectangle sizes of at least 1 px.\n"
+        )
+        print(json.dumps({"error": "invalid-input"}))
+        return 2
+    minimum = max(sizes) + 1
+    if args.frames <= 0 or min(args.width, args.height) < minimum:
+        sys.stderr.write(
+            "perf_profile: group-paint needs --frames >= 1 and a canvas of at "
+            "least %d x %d.\n" % (minimum, minimum)
+        )
+        print(json.dumps({"error": "invalid-input"}))
+        return 2
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PySide6.QtWidgets import QApplication
+    except Exception as exc:  # PySide6 not installed -> BLOCKED, not a crash.
+        sys.stderr.write("perf_profile: PySide6 unavailable: %r\n" % exc)
+        print(json.dumps({"error": "pyside6-unavailable", "detail": repr(exc)}))
+        return 2
+
+    try:
+        app = QApplication.instance() or QApplication([])
+        buffer_named = _gp_takes_buffer()
+        cases = []
+        for shape in _GP_STROKES:  # one document resident at a time
+            cases.extend(_gp_time_shape(shape, args, app, sizes, buffer_named))
+    except Exception as exc:
+        sys.stderr.write("perf_profile: group-paint error: %r\n" % exc)
+        print(json.dumps({"error": repr(exc)}))
+        return 2
+
+    over = [case for case in cases if not case["within_budget"]]
+    report = {
+        "mode": "group-paint",
+        "budget_ms": args.budget_ms,
+        "frames": args.frames,
+        "within_budget": not over,
+        "cases_over_budget": len(over),
+        "cases": cases,
+        "scenario": {
+            "width": args.width,
+            "height": args.height,
+            "call": "CanvasScene.refresh_rect",
+            "buffer_named": buffer_named,
+            "rect_sizes": list(sizes),
+            "layer_alpha": _GP_ALPHA,
+            "shapes": _GP_SHAPES,
+        },
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    if over:
+        worst = max(over, key=lambda case: case["median_ms"])
+        sys.stderr.write(
+            "perf_profile: group-paint OVER budget in %d of %d cases (worst: "
+            "shape %s, %s, %d px, %s: median %.3f ms > %.1f ms).\n"
+            % (
+                len(over),
+                len(cases),
+                worst["shape"],
+                worst["stroke"],
+                worst["size"],
+                worst["rect"],
+                worst["median_ms"],
+                args.budget_ms,
+            )
+        )
+        return 1
+    sys.stderr.write(
+        "perf_profile: group-paint within budget in all %d cases.\n" % len(cases)
+    )
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Headless frame-budget profiler (S12).")
     ap.add_argument("--width", type=int, default=D_W)
@@ -2025,6 +2283,22 @@ def main():
         default=D_RT_CEILING,
         help="realtime apply sub-frame ceiling ms (default REALTIME_APPLY_CEILING_MS)",
     )
+    # --- group-paint mode (refresh_rect while painting inside groups) --------
+    ap.add_argument(
+        "--group-paint",
+        action="store_true",
+        help="profile CanvasScene.refresh_rect while painting inside layer groups "
+        "vs FRAME_BUDGET_MS",
+    )
+    ap.add_argument(
+        "--rect-sizes",
+        type=int,
+        nargs="+",
+        default=None,
+        metavar="PX",
+        help="group-paint: rectangle sizes in px, each smaller than both canvas "
+        "sides (default: 1 64 512)",
+    )
     args = ap.parse_args()
 
     if args.realtime:
@@ -2053,6 +2327,8 @@ def main():
         return _run_tilemap_cache(args)
     if args.tilemap:
         return _run_tilemap(args)
+    if args.group_paint:
+        return _run_group_paint(args)
 
     if min(args.width, args.height, args.tile) <= 0 or args.frames <= 0:
         sys.stderr.write("perf_profile: invalid geometry/frames.\n")

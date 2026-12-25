@@ -21,8 +21,12 @@ Importing :mod:`logic.scripting` here wires the trusted dispatcher into
 ``pyproject`` wires ``pixelart-run = "pixelart_creator.data.automation_cli:main"``
 as a console script — that edit belongs to the packaging layer (Article IX), not here.
 
+A save that fails for any reason prints one line naming the output and the reason,
+with no traceback (``REQ-PSI-CLI-001``). A group mask removed while opening the input
+is named once on the error stream and the run goes on (``REQ-PSI-CLI-002``).
+
 Exit codes: ``0`` ok / ``1`` automation failure (``ScriptError``/``MacroError``/
-``PluginError``/``BatchError``/``ProcgenError``/write error) / ``2`` bad args or a
+``PluginError``/``BatchError``/``ProcgenError``/failed save) / ``2`` bad args or a
 defensive load failure (``ProjectIOError``/``MacroIOError``).
 """
 
@@ -36,6 +40,7 @@ from typing import Dict, List, Optional, Sequence
 from pixelart_creator.data.macro_io import MacroIOError, load_macro
 from pixelart_creator.data.project_io import (
     ProjectIOError,
+    group_masks_removed_message,
     load_project,
     save_project,
 )
@@ -131,7 +136,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     Loads ``--input`` (IO-3) + ``--macro`` (defensive), applies ``--seed``/``--param``
     overrides, replays through the shared trusted dispatcher, writes ``--output``,
-    and maps failures to exit codes (``0`` ok / ``1`` automation-or-write error /
+    and maps failures to exit codes (``0`` ok / ``1`` automation-or-save error /
     ``2`` bad args or defensive load error). See the module docstring.
     """
     parser = build_parser()
@@ -143,11 +148,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sys.stderr.write(f"pixelart-run: bad --param: {exc}\n")
         return _EXIT_BAD_ARGS
 
+    removed_masks: List[str] = []
     try:
-        document = load_project(args.input)
+        document = load_project(args.input, removed_group_masks=removed_masks)
     except ProjectIOError as exc:
         sys.stderr.write(f"pixelart-run: input error: {exc}\n")
         return _EXIT_BAD_ARGS
+    if removed_masks:
+        sys.stderr.write(group_masks_removed_message(removed_masks) + "\n")
 
     try:
         macro = load_macro(args.macro)
@@ -164,8 +172,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         save_project(document, args.output)
-    except OSError as exc:
-        sys.stderr.write(f"pixelart-run: write error: {exc}\n")
+    except Exception as exc:  # a save that fails for any reason is reported
+        reason = str(exc) or type(exc).__name__
+        line = f'pixelart-run: write error: "{args.output}": {reason}'
+        sys.stderr.write(" ".join(line.splitlines()) + "\n")
         return _EXIT_RUNTIME_ERROR
 
     return _EXIT_OK

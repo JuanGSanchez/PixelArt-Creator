@@ -490,7 +490,7 @@ class Timelapse_Controls(QWidget):
             self._record_button.setChecked(False)
             QMessageBox.warning(
                 self,
-                self.tr("Recording stopped"),
+                self.tr("Recording Stopped"),
                 self.tr(
                     "Recording was stopped because it reached the maximum "
                     "number of frames. The frames already recorded are kept. "
@@ -564,7 +564,7 @@ class Timelapse_Controls(QWidget):
                 self._record_button.setChecked(False)
                 QMessageBox.information(
                     self,
-                    self.tr("Different document"),
+                    self.tr("Different Document"),
                     self.tr(
                         "This recording belongs to a different document. Switch "
                         "to that document to resume it, or reset first to start "
@@ -594,7 +594,7 @@ class Timelapse_Controls(QWidget):
         except TimelapseError:
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording could not be saved because a recorded "
                     "state could not be reconstructed from the current history."
@@ -612,7 +612,7 @@ class Timelapse_Controls(QWidget):
             # payload (REQ-P9-DATA-004, SC-D004-4).
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording was not saved because it is too large. "
                     "Nothing was written. Discard some frames and try again."
@@ -629,7 +629,7 @@ class Timelapse_Controls(QWidget):
             # sentence so the two reasons never read alike.
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording could not be saved. The file could not be "
                     "written, or its data could not be encoded."
@@ -714,7 +714,7 @@ class Timelapse_Controls(QWidget):
             # sentence.
             QMessageBox.warning(
                 self,
-                self.tr("Open failed"),
+                self.tr("Open Failed"),
                 self.tr(
                     "This file could not be opened. It is missing, unreadable, "
                     "or not a valid timelapse recording."
@@ -866,7 +866,7 @@ class Timelapse_Controls(QWidget):
             reason = self._play_refusal()
             if reason is not None:
                 self._play_button.setChecked(False)
-                QMessageBox.information(self, self.tr("Cannot play"), reason)
+                QMessageBox.information(self, self.tr("Cannot Play"), reason)
                 return
             try:
                 self._rendered_frames = self._render_all()
@@ -874,7 +874,7 @@ class Timelapse_Controls(QWidget):
                 self._play_button.setChecked(False)
                 QMessageBox.warning(
                     self,
-                    self.tr("Playback failed"),
+                    self.tr("Playback Failed"),
                     self.tr("This recording could not be replayed."),
                 )
                 return

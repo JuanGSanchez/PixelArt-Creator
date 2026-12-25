@@ -87,6 +87,7 @@ from pixelart_creator.logic.constants import (
 from pixelart_creator.logic.document import (
     Document,
     Layer,
+    LayerGroup,
     LayerNode,
     iter_layers,
 )
@@ -134,6 +135,27 @@ _COMPOSITE_CACHE_BUDGET_BYTES = 512 * 1024 * 1024
 #: quit before the pool is torn down. A single flatten is uninterruptible, so a
 #: close mid-warm may wait up to one frame's flatten; new frames never start.
 _WARM_SHUTDOWN_WAIT_MS = 5000
+
+
+def _paths_above(
+    nodes: Sequence[LayerNode], buffer: PixelBuffer, above: Tuple[int, ...] = ()
+) -> List[Tuple[int, ...]]:
+    """Return, for each node that shows ``buffer``, the path of its parent group.
+
+    A node shows ``buffer`` as its drawn pixels (a layer's effective buffer, so a
+    smart layer shows its source's) or as its mask. The path is empty for a
+    top-level node; the list is empty when no node of the tree shows ``buffer``.
+    """
+    found: List[Tuple[int, ...]] = []
+    for index, node in enumerate(nodes):
+        shows = node.mask is buffer
+        if isinstance(node, LayerGroup):
+            found.extend(_paths_above(node.children, buffer, above + (index,)))
+        elif node.effective_buffer() is buffer:
+            shows = True
+        if shows:
+            found.append(above)
+    return found
 
 
 @dataclass
@@ -890,8 +912,9 @@ class CanvasScene(QGraphicsScene):
     document keeps the Phase-1 single-active-layer display (the compositor is
     RGBA-only), so palette-index workflows are unaffected.
 
-    Paint tools target the panel-selected **active leaf layer** (or its mask
-    while a mask is the edit target); the scene composites the whole stack for
+    Paint tools target the panel-selected **active leaf layer**, or the mask of
+    the selected node, layer or group, while a mask is the edit target; the
+    scene composites the whole stack for
     display. No compositing maths lives here — this module only calls the
     ``logic/blend`` compositor and maps its buffer to Qt paint calls (Article I).
 
@@ -918,7 +941,9 @@ class CanvasScene(QGraphicsScene):
         self._document = document
         self._frame_index = 0
         self._active_layer: Layer = self._default_active_layer()
-        self._mask_edit = False
+        # The node whose mask paint tools edit (a leaf or a group), or None
+        # while they edit the active layer's pixels.
+        self._mask_node: Optional[LayerNode] = None
         # The compositor is RGBA-only; indexed docs keep the Phase-1 path.
         self._compositing = document.mode is ColorMode.RGBA
         self._composite: Optional[PixelBuffer] = None
@@ -1296,8 +1321,13 @@ class CanvasScene(QGraphicsScene):
             self._frame_cache.put(self._frame_index, self._composite)
         self._frame_index = index
         self._active_layer = self._default_active_layer()
-        self._mask_edit = False
+        self._mask_node = None
         if self._compositing:
+            # The arrived frame's stored group pictures may be older than its
+            # pixels: a write made while it was not shown did not drop them.
+            # They are marked old, not freed: freeing large pictures here costs
+            # too much, and the next composite of a group replaces its own.
+            self._document.mark_caches_stale(frame_index=index)
             self._composite = self._ensure_frame_composite(index)
             self._frame_cache.pin(index)
             self._composite_dirty = False
@@ -1534,7 +1564,7 @@ class CanvasScene(QGraphicsScene):
         if index is not None and 0 <= index < len(self._document.frames):
             self._frame_index = index
         self._active_layer = self._default_active_layer()
-        self._mask_edit = False
+        self._mask_node = None
         self._rebuild_composite()
         self._item.set_buffer(self._display_source(), self._document.palette.colors())
         self._tiled_item.set_source(self._item)
@@ -1724,11 +1754,11 @@ class CanvasScene(QGraphicsScene):
     def active_buffer(self) -> PixelBuffer:
         """Return the buffer paint tools mutate.
 
-        This is the active layer's pixels, or its mask while a mask is the
-        active edit target (REQ-P4-UI-009).
+        This is the active layer's pixels, or the selected node's mask while a
+        mask is the active edit target (REQ-P4-UI-009, REQ-P4-UI-019).
         """
-        if self._mask_edit and self._active_layer.mask is not None:
-            return self._active_layer.mask
+        if self._mask_node is not None and self._mask_node.mask is not None:
+            return self._mask_node.mask
         return self._active_layer.buffer
 
     def active_layer(self) -> Layer:
@@ -1748,35 +1778,49 @@ class CanvasScene(QGraphicsScene):
         active layer's buffer; for an RGBA document the composite is unchanged.
         """
         self._active_layer = layer
-        self._mask_edit = False
+        self._mask_node = None
         if not self._compositing:
             self._item.set_buffer(self.active_buffer(), self._document.palette.colors())
 
-    def set_mask_edit(self, enabled: bool) -> None:
-        """Route paint to the active layer's mask buffer, not its pixels.
+    def set_mask_edit(self, enabled: bool, node: Optional[LayerNode] = None) -> None:
+        """Route paint to a node's mask buffer, not the active layer's pixels.
 
-        No-op unless the active layer carries a mask (REQ-P4-UI-009).
+        ``node`` is the selected layer or group; ``None`` means the active
+        layer. A node without a mask leaves paint on the pixels
+        (REQ-P4-UI-009, REQ-P4-UI-019).
         """
-        self._mask_edit = bool(enabled) and self._active_layer.mask is not None
+        target = self._active_layer if node is None else node
+        self._mask_node = target if enabled and target.mask is not None else None
 
     def is_mask_edit(self) -> bool:
-        """Return whether paint currently targets the active layer's mask."""
-        return self._mask_edit
+        """Return whether paint currently targets a mask."""
+        return self._mask_node is not None
+
+    def is_active_locked(self) -> bool:
+        """Return whether the node a paint would change is locked.
+
+        That node is the layer or group whose mask is being edited, else the
+        active layer. It picks the notice for a refused paint
+        (REQ-P4-UI-004, REQ-P4-UI-019).
+        """
+        if self._mask_node is not None:
+            return self._mask_node.locked
+        return self._active_layer.locked
 
     def is_active_editable(self) -> bool:
         """Whether a pixel-mutating paint on the active target is allowed.
 
         A locked, reference, or smart layer rejects paint (REQ-P4-UI-004/-010;
         CF-11: a smart layer's pixels are derived, not directly editable). A
-        mask edit is rejected on a locked layer too (D-05: the REQ-P4-LOGIC-010
-        "mask edit" clause is enforced literally, superseding CL-11's permissive
-        reading) — it modulates alpha, but the layer is still locked against
-        mutation until explicitly unlocked (REQ-P4-UI-004).
+        mask edit is rejected on a locked layer or group too (D-05: the
+        REQ-P4-LOGIC-010 "mask edit" clause is enforced literally, superseding
+        CL-11's permissive reading) — it modulates alpha, but the node is still
+        locked against mutation until explicitly unlocked (REQ-P4-UI-004).
         """
+        if self._mask_node is not None:
+            return not self._mask_node.locked and self._mask_node.mask is not None
         if self._active_layer.locked:
             return False
-        if self._mask_edit:
-            return self._active_layer.mask is not None
         return not (
             self._active_layer.reference or self._active_layer.smart_source is not None
         )
@@ -1799,7 +1843,7 @@ class CanvasScene(QGraphicsScene):
         self._document = document
         self._frame_index = 0
         self._active_layer = self._default_active_layer()
-        self._mask_edit = False
+        self._mask_node = None
         self._rebuild_composite()
         self._item.set_buffer(self._display_source(), document.palette.colors())
         self._tiled_item.set_source(self._item)
@@ -1855,17 +1899,25 @@ class CanvasScene(QGraphicsScene):
         if self._tiled_enabled:
             self._tiled_item.mark_dirty()
 
-    def refresh_rect(self, rect: QRectF) -> None:
+    def refresh_rect(self, rect: QRectF, changed: Optional[PixelBuffer] = None) -> None:
         """Repaint only ``rect`` after an edit — never a full-scene update (D5).
 
         When compositing, the dirty region is recomposited from the layer stack
         first (``composite_stack(region=...)``, ADR-0007) so the edit shows
         through the flattened view (REQ-P4-UI-012). A pixel edit mutates a source
         buffer, so any in-flight warm reading it is cancelled (D2 no-race).
+
+        A call means that buffer pixels changed. Whoever writes pixels either
+        names the written buffer in ``changed``, and the stored pictures of the
+        groups above every node that shows it are marked old, or names none, and
+        the active frame's group pictures are all dropped. They are also all
+        dropped when no node of the active frame shows ``changed``. Both precede
+        the recomposite.
         """
         self.cancel_prewarm()
         self.cancel_opacity_drag()  # a pixel edit invalidates the drag cache (§2.3).
         if self._compositing:
+            self._drop_group_pictures(changed)
             self._recomposite_region(rect)
         self._item.sync_region(rect)
         self._item.update(rect)
@@ -2212,6 +2264,26 @@ class CanvasScene(QGraphicsScene):
         if not self._compositing:
             return
         self._document.invalidate_caches(frame_index=self._frame_index)
+
+    def _drop_group_pictures(self, changed: Optional[PixelBuffer]) -> None:
+        """Retire the stored group pictures that a write into ``changed`` made old.
+
+        The written buffer, not the current selection, says where the write went:
+        a stroke keeps its buffer when another row or frame is chosen. A group's
+        stored picture does not hold the group's own mask, so a write into that
+        mask keeps it. The pictures on the paths to the buffer are marked old and
+        not freed: freeing large pictures costs too much during a stroke, and the
+        next composite of a group replaces its own. With no buffer, or one that no
+        node of the active frame shows, all of the active frame's pictures are
+        dropped.
+        """
+        paths = [] if changed is None else _paths_above(self._nodes(), changed)
+        if not paths:
+            self.invalidate_group_caches()
+            return
+        for path in paths:
+            if path:  # A top-level node has no group picture above it.
+                self._document.mark_caches_stale(path, frame_index=self._frame_index)
 
     # -- shape / selection previews (D5) ---------------------------------
 

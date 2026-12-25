@@ -230,6 +230,20 @@ MAX_GROUP_NESTING_DEPTH: int = 8
 """Defensive cap on layer-group nesting depth (Article VII; CL-6 — generous for
 pixel-art work) (plan §8; spec REQ-P4-LOGIC-011/015; SC-L011-3)."""
 
+# --- JSON file nesting (Article II single-source) --------------------------------
+
+MAX_JSON_NESTING_DEPTH: int = 24
+"""Largest number of ``[`` and ``{`` that may be open at once in a project,
+timelapse recording, macro, Tiled map or plugin manifest file, the same to
+create, save and open (Article VII; REQ-PSI-DATA-009; source: ADR-0080).
+
+24 is the deepest file the product itself writes. In a project a top-level layer
+or group sits at level 5, each of the 8 nested groups allowed adds 2 and that
+layer's mask adds 1, which gives 22; a timelapse recording holds a whole project
+body two levels further in, which gives 24. The figure is stated, not derived
+from :data:`MAX_GROUP_NESTING_DEPTH`, so that it cannot move unnoticed: a change
+that makes the product write a deeper file raises it in the same change."""
+
 # --- FU-15 compositor performance-gate tuning (Article II single-source) ---------
 # Ceiling for the region-recomposite CI perf gate. Consumed by
 # scripts/perf_profile.py --composite and .github/workflows/ci.yml.

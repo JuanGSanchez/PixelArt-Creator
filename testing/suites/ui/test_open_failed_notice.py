@@ -612,27 +612,57 @@ def _scratch_catalogue(directory: Path, code: str, label: str, mode: str) -> Pat
 
     ``label`` is ``title`` or ``lead-in``; ``mode`` is ``unfinished`` (the entry
     is left unfinished, so the compiled file leaves it out), ``english`` (its
-    translation is its English source) or ``intact`` (nothing is spoiled). The
-    shipped catalogue is only read.
+    translation is its English source) or ``intact`` (nothing is spoiled).
+
+    The entry spoiled is the one the message box uses: the one with the wanted
+    source in the window's context, and there must be exactly one there. The
+    same source may stand under other contexts too; those entries are left as
+    they are. Outside the one entry the scratch ``.ts`` is byte for byte the
+    shipped one, which is checked on the file as written. The shipped catalogue
+    is only read.
     """
     directory.mkdir(parents=True)
-    text = (_CATALOGUES / f"pixelart_{code}.ts").read_bytes().decode("utf-8")
+    shipped = (_CATALOGUES / f"pixelart_{code}.ts").read_bytes()
+    text = shipped.decode("utf-8")
+    # The shipped bytes before and after what is replaced, and the replacement.
+    head, replacement, tail = shipped, b"", b""
     if mode != "intact":
         source = {"title": _OPEN_FAILED, "lead-in": _LEAD_IN}[label]
+        context = re.compile(
+            r"<context>\s*<name>" + re.escape(_WINDOW_CONTEXT) + r"</name>"
+            r".*?</context>",
+            re.DOTALL,
+        )
         entry = re.compile(
             r"(<source>" + re.escape(source) + r"</source>\s*)"
             r"<translation[^>]*>.*?</translation>",
             re.DOTALL,
         )
+        found = [
+            (block.start() + match.start(), block.start() + match.end(), match[1])
+            for block in context.finditer(text)
+            for match in entry.finditer(block[0])
+        ]
+        assert len(found) == 1, (
+            f"{len(found)} entries of {source!r} in the context {_WINDOW_CONTEXT} "
+            f"of pixelart_{code}.ts"
+        )
+        start, end, kept = found[0]
+        assert "</message>" not in text[start:end], "the match runs past its entry"
         spoiled = (
             '<translation type="unfinished"></translation>'
             if mode == "unfinished"
             else f"<translation>{source}</translation>"
         )
-        text, count = entry.subn(lambda found: found.group(1) + spoiled, text)
-        assert count == 1, f"{count} entries of {source!r} in pixelart_{code}.ts"
+        head = text[:start].encode("utf-8")
+        replacement = (kept + spoiled).encode("utf-8")
+        tail = text[end:].encode("utf-8")
+        text = text[:start] + kept + spoiled + text[end:]
     ts = directory / f"pixelart_{code}.ts"
     ts.write_bytes(text.encode("utf-8"))
+    assert (
+        ts.read_bytes() == head + replacement + tail
+    ), f"the scratch pixelart_{code}.ts differs from the shipped one elsewhere"
     done = subprocess.run(
         [_lrelease(), str(ts), "-qm", str(directory / f"pixelart_{code}.qm")],
         capture_output=True,

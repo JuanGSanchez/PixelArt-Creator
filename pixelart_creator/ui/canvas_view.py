@@ -172,8 +172,9 @@ class Canvas_View(QGraphicsView):
     #: Emitted ``(is_active, is_copy)`` when a floating move/copy state changes
     #: (drives the shell's copy-mode status hint, REQ-P2-UI-032/-036).
     floatingStateChanged = Signal(bool, bool)
-    #: Emitted when a paint/mask-edit stroke is refused because the active
-    #: layer is locked (D-05); the shell surfaces a "layer is locked" notice.
+    #: Emitted when a paint/mask-edit stroke is refused because the node it
+    #: would change (active layer, or the layer or group whose mask is edited)
+    #: is locked (D-05); the shell surfaces a "layer is locked" notice.
     lockedLayerEditRejected = Signal()
     #: Emitted when a left-click lands outside the active document's bounds
     #: (FIX 5, 2026-08-24 field defect): a click there must not arm a stroke,
@@ -915,9 +916,15 @@ class Canvas_View(QGraphicsView):
         either be refused outright (`EditTarget.__post_init__`) or, worse,
         resolve to a real node in frame 0 (plan §8.1) — so an unminted layer's
         edits are reported honestly as ``unaccounted`` instead.
+
+        ``None`` also when the edit writes a mask, a layer's or a group's. A
+        branch record carries no mask: its pixels are read from the named
+        layer's own buffer, so a record for a mask edit would hold pixels the
+        edit never changed, and a merge would put them back over another
+        branch's work.
         """
         layer = self._scene.active_layer()
-        if layer.layer_id <= 0:
+        if self._scene.active_buffer() is not layer.buffer or layer.layer_id <= 0:
             return None
         return EditTarget(frame_index=self._scene.frame_index, layer_id=layer.layer_id)
 
@@ -978,7 +985,8 @@ class Canvas_View(QGraphicsView):
         tool at the anchor pixel, producing **exactly** what a left-button
         press-and-release at that pixel would — no more, no less (clause 2).
         Reuses the identical guards :meth:`mousePressEvent` enforces — a
-        locked/reference/smart active layer or an anchor outside the document
+        locked target (layer, or group whose mask is edited), a reference or
+        smart active layer, or an anchor outside the document
         refuses the run with the same non-blocking rejection signal a
         rejected left-click surfaces, no stroke armed, no undo entry (clause
         5) — so this is never a second, divergent code path for those checks.
@@ -993,7 +1001,7 @@ class Canvas_View(QGraphicsView):
         if self._tool is None:
             return False
         if not self._scene.is_active_editable():
-            if self._scene.active_layer().locked:
+            if self._scene.is_active_locked():
                 self.lockedLayerEditRejected.emit()
             else:
                 self.nonEditableLayerEditRejected.emit()
@@ -1078,14 +1086,14 @@ class Canvas_View(QGraphicsView):
         """
         if self._tool is None:
             return
-        # A locked or reference active layer rejects paint (P4-UI-004/-010);
+        # A locked target or a reference layer rejects paint (P4-UI-004/-010);
         # the guard lives in the scene (it knows the active layer/mask). A
         # rejection creates no undo entry — the tool is never armed below.
         if not self._scene.is_active_editable():
             # Three non-editable classes, not two (REQ-P3-UI-006 clause 5):
             # locked, reference, and smart all fail ``is_active_editable()``,
             # and none may refuse silently.
-            if self._scene.active_layer().locked:
+            if self._scene.is_active_locked():
                 self.lockedLayerEditRejected.emit()
             else:
                 self.nonEditableLayerEditRejected.emit()

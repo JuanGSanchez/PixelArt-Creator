@@ -14,10 +14,23 @@ tool → ``logic/drawing`` → :class:`PaintCommand` (Article I).
 
 from __future__ import annotations
 
+import os
+import sys
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Final, List, Optional, Sequence, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Final,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    cast,
+)
 
 import numpy as np
 import shiboken6
@@ -25,6 +38,7 @@ from PySide6.QtCore import (
     QEvent,
     QObject,
     QRectF,
+    QSignalBlocker,
     QStandardPaths,
     Qt,
     QTimer,
@@ -76,6 +90,7 @@ import pixelart_creator.logic.font_chain as font_chain
 import pixelart_creator.logic.language_names as language_names
 import pixelart_creator.ui.failure_messages as failure_messages
 import pixelart_creator.ui.i18n as i18n
+import pixelart_creator.ui.integrity_notices as integrity_notices
 from pixelart_creator.data.asset_cas import default_content_store
 from pixelart_creator.data.asset_decision_journal import (
     JOURNAL_FILENAME,
@@ -102,6 +117,7 @@ from pixelart_creator.data.project_io import (
     FILE_SUFFIX,
     ProjectIOError,
     load_project_bundle,
+    project_file_path,
     save_project,
 )
 from pixelart_creator.logic import about_info, history, transform
@@ -124,7 +140,13 @@ from pixelart_creator.logic.constants import (
     DEFAULT_CANVAS_WIDTH,
     UI_NOTICE_DURATION_MS,
 )
-from pixelart_creator.logic.document import Document, DocumentError, Layer, iter_layers
+from pixelart_creator.logic.document import (
+    Document,
+    DocumentError,
+    Layer,
+    LayerNode,
+    iter_layers,
+)
 from pixelart_creator.logic.edit_trace import EditTarget
 from pixelart_creator.logic.grids import (
     IsoGridConfig,
@@ -141,7 +163,7 @@ from pixelart_creator.logic.palette_ops import (
 )
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelBufferError
 from pixelart_creator.logic.quantize import QuantizeError, make_constraint_command
-from pixelart_creator.logic.realtime_apply import RealtimeError
+from pixelart_creator.logic.realtime_apply import DirtyRegion, RealtimeError
 from pixelart_creator.logic.rotsprite import make_rotsprite_command, rotsprite
 from pixelart_creator.logic.selection import (
     SelectionError,
@@ -428,6 +450,51 @@ _LAYOUT_SETTLE_MAX_ITERATIONS = 10
 _DEFAULT_LAUNCH_SIZE_RATIO = 0.80
 
 
+def _file_is_gone(path: str) -> bool:
+    """Whether the system answers that there is no file at ``path``.
+
+    Any other error, such as "access denied", does not establish that the file
+    is gone.
+    """
+    try:
+        os.stat(path)
+    except FileNotFoundError, NotADirectoryError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _is_another_file(target: Path, named: str) -> bool:
+    """Whether ``target`` exists and is not the file called ``named``.
+
+    Asked of the file system, so that two spellings of one file are one file.
+    """
+    if not os.path.exists(target):
+        return False
+    try:
+        return not os.path.samefile(target, named)
+    except OSError:
+        return True
+
+
+def _open_suffix_patterns() -> str:
+    """Return what replaces ``%1`` in File > Open's project filter.
+
+    Windows and macOS list a project file whatever the letter case of its
+    extension, so they get the extension alone. Elsewhere a dialog may respect
+    letter case: a second pattern allows both cases of every letter. The plain
+    pattern stays first, so a dialog that does not read brackets still lists
+    what it did.
+    """
+    if sys.platform in ("win32", "darwin"):
+        return FILE_SUFFIX
+    any_case = "".join(
+        f"[{char}{char.upper()}]" if char.isalpha() else char for char in FILE_SUFFIX
+    )
+    return f"{FILE_SUFFIX} *{any_case}"
+
+
 @dataclass
 class _DocTab:
     """Per-tab editing context bound to one open document."""
@@ -490,6 +557,59 @@ class _DocTab:
     # prompt's ``on_decided`` callback, and forwarded to ``save_project`` on
     # save so it becomes part of the file the next open reads back.
     decided_edits: AssetEditDecisions = field(default_factory=AssetEditDecisions)
+    # Marks of the line on screen and of the line the branching session calls
+    # "mainline". A mark stands for a line whatever its name, and keeps no
+    # project in memory.
+    line: object = field(default_factory=object)
+    main_line: object = field(default_factory=object)
+    # The file's count of completed saves when this tab opened the project from
+    # it or last saved to it.
+    saves_seen: int = 0
+
+
+@dataclass
+class _SavedFile:
+    """What the window knows of one project file that a tab opened or saved."""
+
+    # Every spelling under which the file was asked for.
+    spellings: Set[str]
+    # Mark of the line the file holds.
+    line: object = field(default_factory=object)
+    # Saves completed to the file, by any tab of the window.
+    saves: int = 0
+
+
+def _held_entry(listing: QListWidget) -> Tuple[int, int, Optional[RGBA]]:
+    """Return a swatch list's current row and its picked row and colour.
+
+    The picked row is -1, and its colour ``None``, when nothing is picked.
+    """
+    picked = listing.selectedItems()
+    if not picked:
+        return listing.currentRow(), -1, None
+    colour = picked[0].data(Qt.ItemDataRole.UserRole)
+    return listing.currentRow(), listing.row(picked[0]), colour
+
+
+def _restore_entry(
+    listing: QListWidget, current: int, row: int, colour: Optional[RGBA]
+) -> None:
+    """Put back what :func:`_held_entry` read, on a refilled swatch list.
+
+    The picked colour keeps its row where the row still holds it, else moves to
+    the first row that does. A colour the list no longer has leaves nothing
+    picked.
+    """
+    colours = [
+        listing.item(index).data(Qt.ItemDataRole.UserRole)
+        for index in range(listing.count())
+    ]
+    if colour in colours:
+        keeps_row = 0 <= row < len(colours) and colours[row] == colour
+        listing.setCurrentRow(row if keeps_row else colours.index(colour))
+        return
+    listing.setCurrentRow(current if current < len(colours) else -1)
+    listing.clearSelection()
 
 
 class Palette_Panel(QWidget):
@@ -934,6 +1054,9 @@ class Main_Window(QMainWindow):
         # own projectBundleImported signal carries only (document, catalog),
         # never the path the caller supplied it.
         self._pending_bundle_import_dir: Optional[Path] = None
+        #: The list the bundle import in progress fills with the groups whose
+        #: mask it left out; read only when that import succeeds.
+        self._pending_bundle_removed_masks: List[str] = []
         self._batch_export_panel = Batch_Export_Panel(self)
         self._batch_export_panel.set_context(
             self._export_controller, self.active_document
@@ -1062,6 +1185,9 @@ class Main_Window(QMainWindow):
         #: D-13: the version id of a restore/recover in flight, consumed once the
         #: reconstructed document lands in its new tab (see ``_on_cloud_succeeded``).
         self._pending_restore_version_id: Optional[str] = None
+        #: The list the restore/recover job in flight fills with the groups whose
+        #: mask it left out; a new one per operation, read only on its success.
+        self._pending_cloud_removed_masks: List[str] = []
         # Autosave timer (UI-003 support): every AUTOSAVE_INTERVAL_MS it asks the
         # PURE logic.autosave.should_autosave policy (elapsed as an INPUT, no clock
         # read here) whether to write the working document to the port's recovery
@@ -1129,6 +1255,10 @@ class Main_Window(QMainWindow):
         # Branching is session state and pushes NO QUndoCommand (PL10-D13). The merged /
         # switched/merged Document is loaded into the active tab by the slot below.
         self._branching_session = Branching_Session(parent=self)
+        # What each project file holds, kept for the file and not for a tab.
+        self._saved_files: List[_SavedFile] = []
+        # Feature branch name -> mark of its line, in the session held now.
+        self._branch_lines: Dict[str, object] = {}
         self._branching_session.documentSwitched.connect(
             self._on_branch_document_switched
         )
@@ -2109,6 +2239,10 @@ class Main_Window(QMainWindow):
         # Phase-10 Slice C: rebind the real-time session + branching base to this tab's
         # document, and reflect this tab's live-cursor overlay visibility on the toggle.
         self._realtime_session.set_document(record.document)
+        # The session starts over: it calls the line on screen "mainline" from
+        # here on and drops the other names.
+        record.main_line = record.line
+        self._branch_lines = {}
         self._branching_session.set_base_document(record.document)
         if record.live_cursors is not None:
             record.live_cursors.set_local_member(self._realtime_member_id)
@@ -2296,12 +2430,22 @@ class Main_Window(QMainWindow):
         ``(reference_set, prefs)`` pair is written back onto the tab, and a
         fresh decision is written straight to the journal by the resolve
         callback before this method returns.
+
+        If the file held a group mask that does not fit the canvas, the project
+        is shown without it, its tab is marked modified with nothing to undo,
+        and one notice names the groups.
         """
-        document, reference_set, decisions = load_project_bundle(path)
+        removed_group_masks: List[str] = []
+        document, reference_set, decisions = load_project_bundle(
+            path, removed_group_masks=removed_group_masks
+        )
         project_key = str(Path(path).resolve())
 
         def _hydrate_from_journal(record: "_DocTab") -> None:
             record.file_path = project_key
+            saved_file = self._saved_file(project_key)
+            record.line = saved_file.line
+            record.saves_seen = saved_file.saves
             record.decided_edits = decisions
             journal_record = self._read_decision_journal_record(project_key)
             if journal_record is not None:
@@ -2383,41 +2527,146 @@ class Main_Window(QMainWindow):
             project_key=project_key,
             after_tab_created=_resolve_library_edits,
         )
+        self._report_removed_group_masks(removed_group_masks)
         return document
 
-    def save_document(self, path: str) -> None:
-        """Save the active document via ``data/project_io`` (020).
+    def _report_removed_group_masks(self, removed_group_masks: List[str]) -> None:
+        """Mark the newest tab modified and name the groups that lost their mask.
 
-        Marks the tab's undo stack **clean** at the saved state so the drag-drop
-        dirty guard (REQ-DDI-UI-004) can trust ``QUndoStack.isClean()`` — a saved,
-        un-edited document no longer prompts on a ``.pixproj`` drop. Forwards the
-        tab's held reference set so a bound set is written
-        back rather than dropped on the next save; a project referencing nothing
-        still writes no ``asset_refs`` key (``data/project_io.py``'s own
-        ``reference_set.entries()`` guard). Also forwards the tab's per-edit
-        decision ledger (``decisions=``) so it becomes part
-        of the saved file, then sets ``record.file_path`` to the saved,
-        suffix-corrected path and **retires** that path's journal record —
-        after the file write has already succeeded, never before. A failed
-        retire is tolerated and does not raise into this method: the durable
-        copy already lives in the file that was just written; the journal row
-        left behind is merely redundant until the next open reads it as a
-        no-op (it matches what the file already carries).
+        Called once the project's tab is shown, however the project was opened.
+        Does nothing for an empty list.
         """
-        record = self.active_tab()
-        if record is not None:
+        if not removed_group_masks:
+            return
+        # A stack with no clean state reports "not clean" with no command on
+        # it: the project differs from what is stored and there is nothing to undo.
+        self._tabs_data[-1].stack.resetClean()
+        integrity_notices.show_group_masks_removed(self, removed_group_masks)
+
+    def save_document(self, path: str, record: Optional[_DocTab] = None) -> bool:
+        """Save a tab's document via ``data/project_io`` (020).
+
+        ``record`` is the tab to save; without it, the active one. The data layer
+        names the file (:func:`project_file_path`) and replaces it whole or not
+        at all. A save that does not complete, for any reason, is reported in one
+        "Save Failed" notice and changes nothing on the tab.
+
+        This is the one place that records a completed save: the written file
+        now holds the line this tab shows, its count of saves goes up by one and
+        the tab takes the new count. A save that does not complete records
+        neither.
+
+        After a completed save the undo stack is marked **clean** so the
+        drag-drop dirty guard (REQ-DDI-UI-004) can trust ``QUndoStack.isClean()``,
+        ``record.file_path`` becomes the saved file and the tab takes that file's
+        name. The tab's held reference set and per-edit decision ledger travel
+        into the file, and that path's journal record is then **retired** —
+        after the file write has succeeded, never before. A failed retire is
+        tolerated: the durable copy is already in the file, and the journal row
+        left behind is a no-op at the next open.
+
+        Returns:
+            ``True`` if the file was written, ``False`` if the save failed or
+            there is no tab to save.
+        """
+        if record is None:
+            record = self.active_tab()
+        if record is None:
+            return False
+        try:
             saved_path = save_project(
                 record.document,
                 path,
                 reference_set=record.reference_set,
                 decisions=record.decided_edits,
             )
-            record.stack.setClean()
-            record.file_path = str(saved_path.resolve())
-            try:
-                drop_record(self._decision_journal_path(), record.file_path)
-            except AssetDecisionJournalError:
-                pass
+        except Exception as exc:  # any reason: the user is told, nothing changes
+            integrity_notices.show_save_failed(self, project_file_path(path).name, exc)
+            return False
+        record.stack.setClean()
+        record.file_path = str(saved_path.resolve())
+        saved_file = self._saved_file(record.file_path)
+        saved_file.line = record.line
+        saved_file.saves += 1
+        record.saves_seen = saved_file.saves
+        for index, tab in enumerate(self._tabs_data):
+            if tab is record:
+                self._tab_widget.setTabText(index, saved_path.name)
+        try:
+            drop_record(self._decision_journal_path(), record.file_path)
+        except AssetDecisionJournalError:
+            pass
+        return True
+
+    def _saved_file(self, path: str) -> _SavedFile:
+        """Return what is known of the file at ``path``, adding it if nothing is.
+
+        Two spellings of one file give one answer, where the system says they
+        are one file. A file that is gone is still found by any spelling it was
+        asked for under. A file not met before holds a line no tab shows.
+        """
+        for known in self._saved_files:
+            if path in known.spellings:
+                return known
+        if os.path.exists(path):
+            for known in self._saved_files:
+                if not all(
+                    _is_another_file(Path(path), other) for other in known.spellings
+                ):
+                    known.spellings.add(path)
+                    return known
+        added = _SavedFile({path})
+        self._saved_files.append(added)
+        return added
+
+    def _save_tab(self, record: _DocTab, *, ask_name: bool) -> bool:
+        """Save ``record`` as Save, Save As and the drop guard all do.
+
+        The file is the one the project has, with no chooser, only if that file
+        holds the line on screen and no other tab has saved to it since this tab
+        opened the project from it or last saved to it. Otherwise, and when
+        ``ask_name`` is set or the project has no file, the chooser gives the
+        name; no "File Saved Again" notice follows a chooser. A file that exists
+        and is neither the one the user named nor the project's own is replaced
+        only after the user says so. ``record`` is the tab the save began with
+        and stays the one saved, whichever tab is active by the time a prompt is
+        answered.
+
+        Returns:
+            ``True`` if the file was written, ``False`` if the user cancelled or
+            the save failed.
+        """
+        own_file = None if ask_name else record.file_path
+        if own_file is not None:
+            saved_file = self._saved_file(own_file)
+            if (
+                saved_file.line is not record.line
+                or saved_file.saves != record.saves_seen
+            ):
+                own_file = None
+        was_gone = False
+        if own_file is None:
+            named, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Save Project"),
+                "",
+                self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
+            )
+            if not named:
+                return False
+        else:
+            named = own_file
+            was_gone = _file_is_gone(own_file)  # before any prompt or write
+        target = project_file_path(named)
+        if _is_another_file(target, named) and not integrity_notices.ask_replace_file(
+            self, target.name
+        ):
+            return False
+        if not self.save_document(str(target), record):
+            return False
+        if was_gone:
+            integrity_notices.show_file_saved_again(self, target.name)
+        return True
 
     def _add_document_tab(
         self,
@@ -3072,8 +3321,17 @@ class Main_Window(QMainWindow):
         return record.document if record is not None else None
 
     @staticmethod
-    def _edit_target(record: _DocTab) -> Optional[EditTarget]:
+    def _edit_target(
+        record: _DocTab, written: Optional[PixelBuffer] = None
+    ) -> Optional[EditTarget]:
         """Return where an edit on ``record``'s active layer lands (`REQ-P10-UI-025`).
+
+        ``written`` is the buffer the edit writes; leave it out for an edit
+        that works on the active layer itself. ``None`` when ``written`` is a
+        mask, a layer's or a group's. A branch record carries no mask: its
+        pixels are read from the named layer's own buffer, so a record for a
+        mask edit would hold pixels the edit never changed, and a merge would
+        put them back over another branch's work.
 
         The context — which frame and which layer track an edit landed on —
         exists only in the UI, which holds the active ``Document``: no ``logic/``
@@ -3088,6 +3346,8 @@ class Main_Window(QMainWindow):
         ``unaccounted`` (`REQ-P10-UI-026`) instead of guessed.
         """
         layer = record.scene.active_layer()
+        if written is not None and written is not layer.buffer:
+            return None
         if layer.layer_id <= 0:
             return None
         return EditTarget(frame_index=record.scene.frame_index, layer_id=layer.layer_id)
@@ -3210,8 +3470,8 @@ class Main_Window(QMainWindow):
             clicked = box.clickedButton()
             if clicked is cancel_button or clicked is None:
                 return  # abort: leave everything unchanged (SC-U004-3)
-            if clicked is save_button and not self._save_for_guard():
-                return  # a cancelled save must not lose the unsaved work
+            if clicked is save_button and not self._save_for_guard(record):
+                return  # a cancelled or failed save must not lose the unsaved work
         self.open_document(path)
         # REPLACE the previously active document: the project opened in a new tab
         # (now current); close the old tab, if any (indices below the new one are
@@ -3251,26 +3511,14 @@ class Main_Window(QMainWindow):
             )
         )
 
-    def _save_for_guard(self) -> bool:
-        """Save the active document for the dirty guard; ``False`` if cancelled.
+    def _save_for_guard(self, record: _DocTab) -> bool:
+        """Save ``record`` for the dirty guard; ``False`` if it was not saved.
 
-        Prompts for a path (the shipped Save-As flow) and saves via
-        :meth:`save_document` (which marks the stack clean). Returns ``False`` when
-        the user cancels the file dialog, so the caller can abort the open rather
+        The same save as File > Save (:meth:`_save_tab`). ``False`` means the
+        user cancelled or the save failed, so the caller aborts the open rather
         than silently discard unsaved work (REQ-DDI-UI-004, Save branch).
         """
-        if self.active_tab() is None:
-            return True
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            self.tr("Save Project"),
-            "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
-        )
-        if not path:
-            return False
-        self.save_document(path)
-        return True
+        return self._save_tab(record, ask_name=False)
 
     def _notify_unsupported(self, path: str) -> None:
         """Non-blocking notice that a dropped file's type is unsupported (UI-006)."""
@@ -3289,6 +3537,24 @@ class Main_Window(QMainWindow):
             self.tr("Layer is locked."),
             UI_NOTICE_DURATION_MS,
         )
+
+    def _refuse_uneditable_target(self, record: _DocTab) -> bool:
+        """Refuse, with one notice, a command whose target cannot be edited.
+
+        The target is the layer or group whose mask is being edited, else the
+        active layer. The lock is asked first and has its own notice
+        (REQ-P4-LOGIC-010, REQ-P4-LOGIC-016). Then the brush's question is
+        asked, which refuses the pixels of a reference or smart layer
+        (REQ-P4-LOGIC-013, REQ-P4-UI-010, REQ-P4-LOGIC-014, REQ-P4-UI-011).
+        Returns ``True`` when the caller must do nothing: no dialog, no command.
+        """
+        if record.scene.is_active_locked():
+            self._notify_layer_locked()
+            return True
+        if not record.scene.is_active_editable():
+            self._notify_layer_not_editable()
+            return True
+        return False
 
     def _notify_last_frame_removal_refused(self) -> None:
         """Non-blocking notice that a last-frame removal was refused (D-22).
@@ -3597,14 +3863,14 @@ class Main_Window(QMainWindow):
         if isinstance(node, Layer):
             record.scene.set_active_layer(node)
 
-    def _on_mask_edit_toggled(self, enabled: bool) -> None:
-        """Route paint to the active layer's mask buffer when editing a mask.
+    def _on_mask_edit_toggled(self, enabled: bool, node: Optional[LayerNode]) -> None:
+        """Route paint to the selected node's mask buffer when editing a mask.
 
         The canvas recomposites with the mask modulating alpha (REQ-P4-UI-009).
         """
         record = self.active_tab()
         if record is not None:
-            record.scene.set_mask_edit(enabled)
+            record.scene.set_mask_edit(enabled, node)
 
     # -- palette workflows (REQ-P3-UI-001/-007..-013) --------------------
 
@@ -3646,7 +3912,7 @@ class Main_Window(QMainWindow):
     def _on_constrain(self, preset: str) -> None:
         """Constrain the buffer/selection onto a hardware palette (REQ-P3-UI-009)."""
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         palette = preset_palette(preset)
         if palette is None:
@@ -3655,7 +3921,7 @@ class Main_Window(QMainWindow):
         mask = record.view.active_selection()
         try:
             command = make_constraint_command(
-                buffer, palette, mask=mask, target=self._edit_target(record)
+                buffer, palette, mask=mask, target=self._edit_target(record, buffer)
             )
         except (QuantizeError, PaletteError) as exc:
             QMessageBox.warning(
@@ -3685,7 +3951,7 @@ class Main_Window(QMainWindow):
     def _on_cycle_apply(self, start: int, end: int, step: int) -> None:
         """Commit a colour-cycle state to the buffer as one command (REQ-P3-UI-012)."""
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         buffer = record.scene.active_buffer()
         if buffer.mode is not ColorMode.INDEXED:
@@ -3697,7 +3963,7 @@ class Main_Window(QMainWindow):
             return
         try:
             command = make_cycle_command(
-                buffer, start, end, step, target=self._edit_target(record)
+                buffer, start, end, step, target=self._edit_target(record, buffer)
             )
         except PaletteError as exc:
             QMessageBox.warning(
@@ -3735,7 +4001,7 @@ class Main_Window(QMainWindow):
     def _on_palette_swap(self) -> None:
         """Define + apply an index remap as one command (REQ-P3-UI-013)."""
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         buffer = record.scene.active_buffer()
         if buffer.mode is not ColorMode.INDEXED:
@@ -3756,7 +4022,7 @@ class Main_Window(QMainWindow):
                 buffer,
                 mapping,
                 record.view.active_selection(),
-                target=self._edit_target(record),
+                target=self._edit_target(record, buffer),
             )
         except PaletteError as exc:
             QMessageBox.warning(
@@ -4074,22 +4340,31 @@ class Main_Window(QMainWindow):
             )
             return
         self._pending_bundle_import_dir = target_dir
-        self._asset_session.import_project_bundle_from_file(target_dir, parent=self)
+        self._pending_bundle_removed_masks = []
+        self._asset_session.import_project_bundle_from_file(
+            target_dir,
+            parent=self,
+            removed_group_masks=self._pending_bundle_removed_masks,
+        )
 
     def _on_project_bundle_imported(self, payload: object) -> None:
         """Open a reconstructed project into a new tab (``projectBundleImported``).
 
         ``payload`` is the session's ``(document, catalog)`` pair; the
         bundle's own catalog is never merged into the open library and is discarded
-        here.
+        here. If the import left out a group mask, the tab is marked modified and
+        one notice names the groups.
         """
         document, _catalog = cast(Tuple[Document, object], payload)
         target_dir = self._pending_bundle_import_dir
         self._pending_bundle_import_dir = None
+        removed_group_masks = self._pending_bundle_removed_masks
+        self._pending_bundle_removed_masks = []
         title = (
             target_dir.name if target_dir is not None else self.tr("Imported Project")
         )
         self._add_document_tab(document, title)
+        self._report_removed_group_masks(removed_group_masks)
 
     # -- colour hub (REQ-P3-UI-003/-004/-006) ----------------------------
 
@@ -4330,7 +4605,7 @@ class Main_Window(QMainWindow):
             self,
             self.tr("Open Project"),
             "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
+            self.tr("Pixel projects (*%1)").replace("%1", _open_suffix_patterns()),
         )
         if path:
             try:
@@ -4339,20 +4614,21 @@ class Main_Window(QMainWindow):
                 self._notify_open_error(path, exc)
 
     def _on_save(self) -> None:
-        self._on_save_as()
+        """File > Save: write the project's own file, or ask for a name.
+
+        A name is asked when the project has no file, when its file holds
+        another line than the one on screen, or when another tab has saved to
+        it since.
+        """
+        record = self.active_tab()
+        if record is not None:
+            self._save_tab(record, ask_name=False)
 
     def _on_save_as(self) -> None:
+        """File > Save As: ask for a name and save the project to it."""
         record = self.active_tab()
-        if record is None:
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            self.tr("Save Project"),
-            "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
-        )
-        if path:
-            self.save_document(path)
+        if record is not None:
+            self._save_tab(record, ask_name=True)
 
     # -- cloud (REQ-P10-UI-001..005; Phase-10 Slice A) -------------------
 
@@ -4488,7 +4764,23 @@ class Main_Window(QMainWindow):
             return
         for region in regions:
             rect = QRectF(region.x, region.y, region.width, region.height)
-            record.scene.refresh_rect(rect)
+            # A received change writes to the project without a command, so nothing
+            # else drops the stored group pictures: naming the written buffer drops
+            # those that show it, and naming none drops all of the shown frame's.
+            record.scene.refresh_rect(rect, self._region_buffer(record, region))
+
+    @staticmethod
+    def _region_buffer(record: "_DocTab", region: DirtyRegion) -> Optional[PixelBuffer]:
+        """Return the pixel buffer of ``region``'s layer, if its frame is on screen.
+
+        ``None`` for a frame that is not on screen, or a layer that is not found.
+        """
+        if region.frame_index != record.scene.frame_index:
+            return None
+        for layer in iter_layers(record.document.frames[region.frame_index].layers):
+            if layer.layer_id == region.layer_id:
+                return layer.buffer
+        return None
 
     def _on_presence_received(self, payload: object) -> None:
         """Route an ephemeral presence payload to the active tab's cursor overlay."""
@@ -4515,6 +4807,16 @@ class Main_Window(QMainWindow):
         if record is None or not isinstance(document, Document):
             return
         record.document = document
+        names = self._branching_session.branch_names()
+        active = self._branching_session.active_branch()
+        # A name that is gone, a merged one, loses its line.
+        self._branch_lines = {
+            name: mark for name, mark in self._branch_lines.items() if name in names
+        }
+        if names and active != names[0]:
+            record.line = self._branch_lines.setdefault(active, object())
+        else:
+            record.line = record.main_line
         record.scene.set_document(document)
         record.scene.refresh_all()
         self._realtime_session.set_document(document)
@@ -4523,6 +4825,73 @@ class Main_Window(QMainWindow):
         # mainline document object changes here, so the recording sink must
         # follow it or the next stroke would record against the stale one.
         record.view.set_recording(self._branching_session.record_traces, document)
+        self._bind_panels_to_branch_document(record)
+
+    def _bind_panels_to_branch_document(self, record: "_DocTab") -> None:
+        """Bind the panels to a switched or merged branch document.
+
+        A panel holds the document it was bound to, so without this a command
+        from it edits a document that is no longer on screen. What belongs to
+        the user's hand and not to the project stays: the paint colour, the
+        picked swatch and the palette editor's entry. In an indexed project the
+        paint index means an entry of the palette on screen, so
+        :meth:`_match_paint_index_to_palette` may move it, and with it the
+        colour and the picked swatch. The two swatch lists stay silent
+        meanwhile, so refilling or picking them picks no colour.
+        """
+        swatches = cast(QListWidget, self._palette_panel.findChild(QListWidget))
+        entries = cast(QListWidget, self._palette_editor.findChild(QListWidget))
+        held = [(listing, _held_entry(listing)) for listing in (swatches, entries)]
+        picked_row = held[0][1][1]
+        with QSignalBlocker(swatches), QSignalBlocker(entries):
+            self._bind_palette_workflows(record)
+            for listing, entry in held:
+                _restore_entry(listing, *entry)
+            self._match_paint_index_to_palette(record, swatches, picked_row)
+        # Stopping the cycle preview hands the canvas the colours of the palette
+        # it was bound to before, so give it the ones on screen.
+        record.scene.set_display_palette(record.document.palette.colors())
+
+    def _match_paint_index_to_palette(
+        self, record: "_DocTab", swatches: QListWidget, picked_row: int
+    ) -> None:
+        """Keep an indexed paint index on an entry of the palette on screen.
+
+        ``swatches`` is the refilled Palette list with its pick put back, and
+        ``picked_row`` the row picked before the refill, -1 for none. A picked
+        colour the palette holds keeps the paint colour, and the index follows
+        it if it changed place. A picked colour the palette lacks, or an index
+        past its end with nothing picked, takes the entry in the same place,
+        else the last one: index, colour and picked swatch. Nothing changes in
+        an RGBA project or with an empty palette, and no colour square is
+        shown. The caller keeps ``swatches`` silent.
+        """
+        colours = record.document.palette.colors()
+        if record.document.mode is not ColorMode.INDEXED or not colours:
+            return
+        picked = swatches.selectedItems()
+        if picked:
+            row = swatches.row(picked[0])
+            if row == picked_row:
+                return
+            self._set_active_index(row)
+        elif picked_row < 0 and self._active_index < len(colours):
+            return
+        else:
+            index = min(self._active_index, len(colours) - 1)
+            colour = colours[index]
+            # Not _set_active_color: it shows the colour square, and it takes
+            # the first entry holding the colour rather than this place.
+            self._set_active_index(index)
+            self._active_color = colour
+            record.view.set_active_color(colour)
+            self._palette_editor.set_active_color(colour)
+            self._ramp_picker.set_base_color(colour)
+            swatches.setCurrentRow(index)
+            swatches.item(index).setSelected(True)
+        # The tileset editor was handed the hand as it was, while being bound.
+        self._tileset_editor.set_active_color(self._active_color)
+        self._tileset_editor.set_active_index(self._active_index)
 
     def _on_open_diff_requested(self, name: str) -> None:
         """Build + show the modeless pre-merge diff dialog (REQ-P10-UI-014/-025/-026).
@@ -4700,7 +5069,15 @@ class Main_Window(QMainWindow):
             return
         # Re-open the autosaved working copy from the RECOVERY SLOT (read via
         # get_recovery, not a version fetch) with the same defensive decode.
-        self._cloud_controller.submit("recover", make_recover_job(port, project_id))
+        self._pending_cloud_removed_masks = []
+        self._cloud_controller.submit(
+            "recover",
+            make_recover_job(
+                port,
+                project_id,
+                removed_group_masks=self._pending_cloud_removed_masks,
+            ),
+        )
 
     def _on_cloud_succeeded(self, kind: str, result: object) -> None:
         """Consume an off-thread cloud result on the GUI thread (token-filtered)."""
@@ -4733,6 +5110,10 @@ class Main_Window(QMainWindow):
                 self._pending_restore_version_id = None
                 self.statusBar().showMessage(self.tr("Restored from cloud."), 4000)
                 self._update_cloud_status()
+                # Taken before the notice: it runs its own event loop.
+                removed_group_masks = self._pending_cloud_removed_masks
+                self._pending_cloud_removed_masks = []
+                self._report_removed_group_masks(removed_group_masks)
 
     def _show_version_browser(self, result: object, *, restore_on_pick: bool) -> None:
         """Open the version browser over an off-thread-fetched version list."""
@@ -4766,8 +5147,15 @@ class Main_Window(QMainWindow):
         # unsaved state protected). restore_on_pick distinguishes the open flow's
         # implicit browse from an explicit version browse (both restore identically).
         self._pending_restore_version_id = chosen.version_id
+        self._pending_cloud_removed_masks = []
         self._cloud_controller.submit(
-            "restore", make_restore_job(port, project_id, chosen.version_id)
+            "restore",
+            make_restore_job(
+                port,
+                project_id,
+                chosen.version_id,
+                removed_group_masks=self._pending_cloud_removed_masks,
+            ),
         )
 
     def _on_cloud_failed(self, kind: str, message: str) -> None:
@@ -4877,7 +5265,7 @@ class Main_Window(QMainWindow):
 
     def _on_clear_selection(self) -> None:
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         mask = record.view.active_selection()
         if mask is None or mask.is_empty:
@@ -4903,7 +5291,7 @@ class Main_Window(QMainWindow):
             buffer,
             lambda b: apply_masked(b, clear_op, mask),
             label=label,
-            target=self._edit_target(record),
+            target=self._edit_target(record, buffer),
         )
         dirty = QRectF(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
         record.stack.push(
@@ -5084,10 +5472,10 @@ class Main_Window(QMainWindow):
 
         Unlike Scale (which resamples the active layer's pixels only), this
         changes the canvas dimensions themselves via
-        ``Document.resize_canvas`` — already correct across every frame,
-        layer and mask (Article I) — wrapped as one
-        :class:`CanvasResizeCommand` so the whole document-wide resize undoes
-        in a single step (F1/FIX-05).
+        ``Document.resize_canvas`` (Article I), which resizes every layer
+        buffer and every layer and group mask in every frame. It is wrapped as
+        one :class:`CanvasResizeCommand`, which restores all of them, so the
+        whole document-wide resize undoes in a single step (F1/FIX-05).
         """
         record = self.active_tab()
         if record is None:

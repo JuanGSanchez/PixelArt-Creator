@@ -12,6 +12,7 @@ Maps to REQ-P4-LOGIC-008..014 (and -015 bounds).
 from __future__ import annotations
 
 import inspect
+import weakref
 
 import pytest
 
@@ -645,8 +646,10 @@ def test_last_layer_invariant_raised_from_exactly_one_site():
     module source — collapsing the former remove_layer / make_remove_layer_
     command duplication to a single owning site."""
     source = inspect.getsource(document_module)
-    needle = 'raise DocumentError("cannot remove the last layer of a frame")'
+    needle = 'raise FrameLastLeafError("cannot remove the last layer of a frame")'
     assert source.count(needle) == 1
+    assert source.count("raise FrameLastLeafError") == 1
+    assert source.count('"cannot remove the last layer of a frame"') == 1
 
 
 def test_last_frame_invariant_raised_from_exactly_one_site():
@@ -665,12 +668,14 @@ def test_remove_layer_direct_and_factory_both_route_through_shared_guard(
     ``make_remove_layer_command`` (reversible factory) call the single shared
     ``_ensure_layer_removable`` guard — not two independent checks."""
     doc = _doc(layers=1)
+    frame = doc.frames[0]
+    node = frame.layers[0]
     calls = []
     original = Document._ensure_layer_removable
 
-    def spy(self, frame):
-        calls.append(frame)
-        return original(self, frame)
+    def spy(self, checked_frame, leaving_node):
+        calls.append((checked_frame, leaving_node))
+        return original(self, checked_frame, leaving_node)
 
     monkeypatch.setattr(Document, "_ensure_layer_removable", spy)
 
@@ -681,6 +686,7 @@ def test_remove_layer_direct_and_factory_both_route_through_shared_guard(
     with pytest.raises(DocumentError, match="cannot remove the last layer"):
         doc.make_remove_layer_command([0])
     assert len(calls) == 2
+    assert all(f is frame and n is node for f, n in calls)
 
 
 def test_remove_frame_direct_and_factory_both_route_through_shared_guard(
@@ -721,3 +727,221 @@ def test_last_layer_guard_does_not_block_removal_when_more_than_one_remains():
     assert len(doc2.frames[0].layers) == 1
     cmd.undo()
     assert len(doc2.frames[0].layers) == 2
+
+
+# --------------------------------------------------------------------------- #
+# mark_caches_stale: a stored group picture is marked old without being freed. #
+#                                                                             #
+# A marked picture is one whose array is still held and whose rectangle is     #
+# gone, so that no composite can match it.                                    #
+# --------------------------------------------------------------------------- #
+
+_REGION = (0, 0, 4, 4)
+
+# In the tree of _tree(): the leaf below three groups, and those three groups.
+_DEEP_LEAF = [2, 1, 1, 0]
+_DEEP_GROUPS = ((2,), (2, 1), (2, 1, 1))
+
+
+def _tree(group_type=LayerGroup):
+    """Return a top-level list with leaves, nested groups and empty groups.
+
+    Every group that is off the way to ``_DEEP_LEAF`` stands before the group
+    that is on it, so that a search of the tree has to pass through it.
+    """
+
+    def _leaf():
+        return Layer(PixelBuffer(4, 4), "leaf")
+
+    aside = group_type("aside", [_leaf(), group_type("aside-inner", [_leaf()])])
+    core = group_type("core", [_leaf()])
+    inner = group_type("inner", [_leaf(), core])
+    side = group_type("side", [_leaf()])
+    outer = group_type("outer", [side, inner, group_type("empty", [])])
+    return [_leaf(), aside, outer, group_type("bare", [])]
+
+
+def _tree_doc(group_type=LayerGroup, frames: int = 1) -> Document:
+    doc = Document(4, 4)
+    for index in range(frames):
+        if index:
+            doc.add_frame()
+        doc.frames[index].layers[:] = _tree(group_type)
+    return doc
+
+
+def _walk(nodes, prefix=()):
+    """Yield ``(path, node)`` for every node of the tree."""
+    for index, node in enumerate(nodes):
+        path = (*prefix, index)
+        yield path, node
+        if isinstance(node, LayerGroup):
+            yield from _walk(node.children, path)
+
+
+def _groups(doc: Document, frame_index: int = 0):
+    """Return ``{path: group}`` for every group of one frame."""
+    return {
+        path: node
+        for path, node in _walk(doc.frames[frame_index].layers)
+        if isinstance(node, LayerGroup)
+    }
+
+
+def _composite(doc: Document, frame_index: int = 0):
+    return composite_stack(doc.frames[frame_index].layers, 4, 4, region=_REGION)
+
+
+def _stored_pictures(doc: Document, frame_index: int = 0):
+    """Composite a frame and return ``{path: stored array}`` of its groups."""
+    _composite(doc, frame_index)
+    groups = _groups(doc, frame_index)
+    assert all(g._composite_cache is not None for g in groups.values())
+    return {path: g._composite_cache[1] for path, g in groups.items()}
+
+
+def _is_marked(group, picture) -> bool:
+    cache = group._composite_cache
+    return cache is not None and cache[0] is None and cache[1] is picture
+
+
+def _is_usable(group, picture) -> bool:
+    cache = group._composite_cache
+    return cache is not None and cache[0] == _REGION and cache[1] is picture
+
+
+def test_mark_stale_marks_exactly_the_groups_that_invalidate_drops():
+    """Every node by path, every top-level node by index, the whole frame."""
+    nodes = [path for path, _node in _walk(_tree())]
+    refs = [None, *(list(p) for p in nodes), *(p[0] for p in nodes if len(p) == 1)]
+    for frame_index in (0, 1):
+        for ref in refs:
+            dropping = _tree_doc(frames=2)
+            _stored_pictures(dropping, frame_index)
+            dropping.invalidate_caches(ref, frame_index=frame_index)
+            dropped = {
+                path
+                for path, group in _groups(dropping, frame_index).items()
+                if group._composite_cache is None
+            }
+
+            doc = _tree_doc(frames=2)
+            stored = [_stored_pictures(doc, 0), _stored_pictures(doc, 1)]
+            doc.mark_caches_stale(ref, frame_index=frame_index)
+
+            for index in (0, 1):
+                expected = dropped if index == frame_index else set()
+                for path, group in _groups(doc, index).items():
+                    where = (ref, frame_index, index, path)
+                    if path in expected:
+                        assert _is_marked(group, stored[index][path]), where
+                    else:
+                        assert _is_usable(group, stored[index][path]), where
+
+
+def test_marked_picture_is_never_used_again():
+    """The same rectangle after a pixel write: stale without the mark only."""
+    red_doc, doc, fresh = _tree_doc(), _tree_doc(), _tree_doc()
+    for tree_doc, colour in ((red_doc, RED), (doc, RED), (fresh, BLUE)):
+        tree_doc.resolve_layer(_DEEP_LEAF).buffer.fill(colour)
+    before = _composite(red_doc)
+    expected = _composite(fresh)
+    assert before != expected
+    stored = _stored_pictures(doc)
+
+    doc.resolve_layer(_DEEP_LEAF).buffer.fill(BLUE)
+    # Control: with no mark the same steps serve the old picture.
+    assert _composite(doc) == before
+
+    doc.mark_caches_stale(_DEEP_LEAF)
+
+    assert _composite(doc) == expected
+    groups = _groups(doc)
+    for path in _DEEP_GROUPS:
+        assert groups[path]._composite_cache[0] == _REGION
+        assert groups[path]._composite_cache[1] is not stored[path]
+
+
+def test_marked_picture_is_freed_only_by_the_next_composite():
+    doc = _tree_doc()
+    _composite(doc)
+    groups = _groups(doc)
+    held = {p: weakref.ref(groups[p]._composite_cache[1]) for p in _DEEP_GROUPS}
+
+    doc.mark_caches_stale(_DEEP_LEAF)
+
+    for path, picture in held.items():
+        assert picture() is not None, path
+        assert _is_marked(groups[path], picture()), path
+
+    _composite(doc)
+
+    for path, picture in held.items():
+        assert picture() is None, path
+
+
+class _CountingGroup(LayerGroup):
+    """A group that counts the reads of its children."""
+
+    __slots__ = ("reads",)
+
+    def __init__(self, *args, **kwargs):
+        self.reads = 0
+        super().__init__(*args, **kwargs)
+
+    @property
+    def children(self):
+        self.reads += 1
+        return LayerGroup.children.__get__(self)
+
+    @children.setter
+    def children(self, value):
+        LayerGroup.children.__set__(self, value)
+
+
+@pytest.mark.parametrize("ref", [_DEEP_LEAF, [2, 1]], ids=["leaf", "group"])
+def test_mark_stale_by_path_reads_no_group_off_the_path(ref):
+    doc = _tree_doc(_CountingGroup)
+    stored = _stored_pictures(doc)
+    groups = _groups(doc)
+    on_path = {tuple(ref[:n]) for n in range(1, len(ref) + 1)} & set(groups)
+    for group in groups.values():
+        group.reads = 0
+
+    doc.mark_caches_stale(ref)
+
+    reads = {p: g.reads for p, g in groups.items() if p not in on_path and g.reads}
+    assert reads == {}
+    for path in on_path:
+        assert _is_marked(groups[path], stored[path]), path
+
+
+def test_mark_stale_leaves_a_group_without_a_picture_without_one():
+    doc = _tree_doc()
+    for ref in (None, *(list(path) for path, _node in _walk(doc.frames[0].layers))):
+        doc.mark_caches_stale(ref)
+        assert all(g._composite_cache is None for g in _groups(doc).values()), ref
+
+
+def test_mark_stale_raises_what_invalidate_raises():
+    doc = _tree_doc()
+    stored = _stored_pictures(doc)
+    wrong = [
+        (9, 0),
+        ([], 0),
+        ([0, 0], 0),
+        ([2, 9], 0),
+        ([True], 0),
+        (0, 9),
+        (0, -1),
+        (None, 9),
+    ]
+    for ref, frame_index in wrong:
+        with pytest.raises(DocumentError) as dropping:
+            doc.invalidate_caches(ref, frame_index=frame_index)
+        with pytest.raises(DocumentError) as marking:
+            doc.mark_caches_stale(ref, frame_index=frame_index)
+        assert type(marking.value) is type(dropping.value), (ref, frame_index)
+        assert str(marking.value) == str(dropping.value), (ref, frame_index)
+    for path, group in _groups(doc).items():
+        assert _is_usable(group, stored[path]), path

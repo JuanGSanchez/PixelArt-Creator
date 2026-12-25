@@ -179,9 +179,13 @@
         <translation>“%1” は単一のアセットではなく、プロジェクトバンドルです。代わりに [プロジェクトバンドルをインポート…] を使用してください。</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="524"/>
-        <location filename="../ui/asset_library_actions.py" line="728"/>
         <source>Import asset</source>
+        <translation type="vanished">アセットをインポート</translation>
+    </message>
+    <message>
+        <location filename="../ui/asset_library_actions.py" line="524"/>
+        <location filename="../ui/asset_library_actions.py" line="739"/>
+        <source>Import Asset</source>
         <translation>アセットをインポート</translation>
     </message>
     <message>
@@ -191,61 +195,77 @@
     </message>
     <message>
         <location filename="../ui/asset_library_actions.py" line="625"/>
-        <location filename="../ui/asset_library_actions.py" line="752"/>
         <source>Export project bundle</source>
         <translation>プロジェクトバンドルをエクスポート</translation>
     </message>
     <message>
         <location filename="../ui/asset_library_actions.py" line="626"/>
-        <location filename="../ui/asset_library_actions.py" line="677"/>
+        <location filename="../ui/asset_library_actions.py" line="683"/>
         <source>Project bundle (*%1)</source>
         <translation>プロジェクトバンドル (*%1)</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="676"/>
-        <location filename="../ui/asset_library_actions.py" line="765"/>
+        <location filename="../ui/asset_library_actions.py" line="682"/>
         <source>Import project bundle</source>
         <translation>プロジェクトバンドルをインポート</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="722"/>
+        <location filename="../ui/asset_library_actions.py" line="733"/>
         <source>Could not import the asset: %1</source>
         <translation>アセットをインポートできませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="733"/>
+        <location filename="../ui/asset_library_actions.py" line="744"/>
         <source>Could not export the asset: %1</source>
         <translation>アセットをエクスポートできませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="739"/>
-        <source>Export asset</source>
+        <location filename="../ui/asset_library_actions.py" line="750"/>
+        <source>Export Asset</source>
         <translation>アセットをエクスポート</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="746"/>
+        <location filename="../ui/asset_library_actions.py" line="1168"/>
+        <source>Asset Registration</source>
+        <translation>アセットの登録</translation>
+    </message>
+    <message>
+        <source>Export asset</source>
+        <translation type="vanished">アセットをエクスポート</translation>
+    </message>
+    <message>
+        <location filename="../ui/asset_library_actions.py" line="757"/>
         <source>Could not export the project bundle: %1</source>
         <translation>プロジェクトバンドルをエクスポートできませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="759"/>
+        <location filename="../ui/asset_library_actions.py" line="763"/>
+        <source>Export Project Bundle</source>
+        <translation>プロジェクトバンドルをエクスポート</translation>
+    </message>
+    <message>
+        <location filename="../ui/asset_library_actions.py" line="770"/>
         <source>Could not import the project bundle: %1</source>
         <translation>プロジェクトバンドルをインポートできませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="830"/>
+        <location filename="../ui/asset_library_actions.py" line="776"/>
+        <source>Import Project Bundle</source>
+        <translation>プロジェクトバンドルをインポート</translation>
+    </message>
+    <message>
+        <location filename="../ui/asset_library_actions.py" line="841"/>
         <source>There is no active selection to register.</source>
         <translation>登録するアクティブな選択範囲がありません。</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="1151"/>
+        <location filename="../ui/asset_library_actions.py" line="1162"/>
         <source>Could not register the asset: %1</source>
         <translation>アセットを登録できませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/asset_library_actions.py" line="1157"/>
         <source>Asset registration</source>
-        <translation>アセットの登録</translation>
+        <translation type="vanished">アセットの登録</translation>
     </message>
 </context>
 <context>
@@ -774,10 +794,14 @@
         <translation>(不明)</translation>
     </message>
     <message>
+        <source>Version history</source>
+        <translation type="vanished">バージョン履歴</translation>
+    </message>
+    <message>
         <location filename="../ui/asset_version_browser.py" line="234"/>
         <location filename="../ui/asset_version_browser.py" line="260"/>
         <location filename="../ui/asset_version_browser.py" line="276"/>
-        <source>Version history</source>
+        <source>Version History</source>
         <translation>バージョン履歴</translation>
     </message>
     <message numerus="yes">
@@ -1531,25 +1555,25 @@
 <context>
     <name>Canvas_View</name>
     <message>
-        <location filename="../ui/canvas_view.py" line="318"/>
-        <location filename="../ui/canvas_view.py" line="1443"/>
+        <location filename="../ui/canvas_view.py" line="319"/>
+        <location filename="../ui/canvas_view.py" line="1451"/>
         <source>Canvas</source>
-        <extracomment>Platform name reported by Qt when running without a windowing system. Emitted with the current zoom scale after any zoom change. Emitted with the buffer ``(x, y)`` when the canvas is right-clicked (seam). Emitted with the picked RGBA tuple when the colour-picker sets a colour. Emitted ``(is_active, is_copy)`` when a floating move/copy state changes (drives the shell&apos;s copy-mode status hint, REQ-P2-UI-032/-036). Emitted when a paint/mask-edit stroke is refused because the active layer is locked (D-05); the shell surfaces a &quot;layer is locked&quot; notice. Emitted when a left-click lands outside the active document&apos;s bounds (FIX 5, 2026-08-24 field defect): a click there must not arm a stroke, and must not fail silently — the shell surfaces a notice, following the ``lockedLayerEditRejected`` precedent exactly. Emitted when a paint/mask-edit is refused because the active layer is a REFERENCE or SMART layer (REQ-P3-UI-006 clause 5: non-editable targets are three classes, not two — locked, reference, and smart — and every one of them must be surfaced, never silently swallowed). Distinct from ``lockedLayerEditRejected`` so the shell can show the right notice; ``is_active_editable()`` returns ``False`` for all three classes, and this signal covers the two this view previously dropped on the floor. Emitted when a tool ran (the guards passed) but produced no pixel change — e.g. a flood fill on a region that already holds the picked colour (REQ-P1-UI-014), or a pencil placed on a pixel that already holds it — so no undo entry was pushed. An explicit, deliberate gesture (a completed colour-hub pick, REQ-P3-UI-006 clause 6) must never answer with silence even when it changed nothing. Emitted with the target frame index a ``Ctrl``+wheel / ``Ctrl``+middle- click frame gesture resolved to (REQ-IS-UI-010/-014); the shell routes it through the shipped frame-selection path. Pushes no command — frame navigation is view state (CL-13). Emitted when a confirmed ``Ctrl``+left-click (no floating move live) should add a frame after the active one (REQ-IS-UI-016); the shell builds and pushes the shipped undoable ``make_add_frame_command``. The three selection tools whose Shift/Alt modifiers stay the shipped add/subtract combine gesture (REQ-IS-UI-015) — Shift+drag pans for every other tool. Mirrors ``Main_Window._SELECTION_ENTRY_TOOL_IDS``. The wrapper every :class:`~pixelart_creator.ui.tools.base.ToolContext` is actually built with (see :class:`_RecordingUndoStack`); reads ``self._undo_stack``/``self._record_trace``/``self._recording_document`` live at each push, so `set_undo_stack`/`set_recording` need not rebuild it. A middle press awaiting the click/drag verdict (REQ-IS-UI-011): ``True`` between a middle press and either its release under ``CLICK_DRAG_THRESHOLD_PX`` (a click) or its promotion to ``_panning`` once the cursor travels past the threshold (a drag). A ``Ctrl``+left press awaiting the click/drag verdict (REQ-IS-UI-016, mirrors ``_middle_pending``): ``True`` between the press and either its release under ``CLICK_DRAG_THRESHOLD_PX`` (adds a frame) or its promotion to an ordinary paint/floating-move drag once the cursor travels past the threshold. The persisted Favourites model a plain wheel notch / unmodified middle click travel (REQ-IS-UI-008/-012); ``None`` until the shell binds one via :meth:`set_favourites_model`. The ``timestamp()`` of the RightButton press currently being dispatched through ``_menu_hook``, ``None`` for the keyboard (Menu key / Shift+F10) trigger. Consumed once via :meth:`pop_pending_right_press_timestamp` — deliberately NOT threaded as a third positional argument to ``_menu_hook`` itself, so the hook&apos;s signature (``Callable[[int, int], None]``) and every existing 2-argument hook (tests included) stay unchanged. Live mirror-centre override fed to ``logic.symmetry.mirror`` via each stroke&apos;s :class:`ToolContext` (D-28/CF-93); ``None`` keeps the shipped canvas-centre default. Fed by the shell&apos;s Symmetry_Panel. The guide currently being dragged (D-11), or ``None``. Raw (pre-snap) scene point at the start of the current stroke — the perspective direction-lock anchor (``logic.grids.perspective_snap``).</extracomment>
+        <extracomment>Platform name reported by Qt when running without a windowing system. Emitted with the current zoom scale after any zoom change. Emitted with the buffer ``(x, y)`` when the canvas is right-clicked (seam). Emitted with the picked RGBA tuple when the colour-picker sets a colour. Emitted ``(is_active, is_copy)`` when a floating move/copy state changes (drives the shell&apos;s copy-mode status hint, REQ-P2-UI-032/-036). Emitted when a paint/mask-edit stroke is refused because the node it would change (active layer, or the layer or group whose mask is edited) is locked (D-05); the shell surfaces a &quot;layer is locked&quot; notice. Emitted when a left-click lands outside the active document&apos;s bounds (FIX 5, 2026-08-24 field defect): a click there must not arm a stroke, and must not fail silently — the shell surfaces a notice, following the ``lockedLayerEditRejected`` precedent exactly. Emitted when a paint/mask-edit is refused because the active layer is a REFERENCE or SMART layer (REQ-P3-UI-006 clause 5: non-editable targets are three classes, not two — locked, reference, and smart — and every one of them must be surfaced, never silently swallowed). Distinct from ``lockedLayerEditRejected`` so the shell can show the right notice; ``is_active_editable()`` returns ``False`` for all three classes, and this signal covers the two this view previously dropped on the floor. Emitted when a tool ran (the guards passed) but produced no pixel change — e.g. a flood fill on a region that already holds the picked colour (REQ-P1-UI-014), or a pencil placed on a pixel that already holds it — so no undo entry was pushed. An explicit, deliberate gesture (a completed colour-hub pick, REQ-P3-UI-006 clause 6) must never answer with silence even when it changed nothing. Emitted with the target frame index a ``Ctrl``+wheel / ``Ctrl``+middle- click frame gesture resolved to (REQ-IS-UI-010/-014); the shell routes it through the shipped frame-selection path. Pushes no command — frame navigation is view state (CL-13). Emitted when a confirmed ``Ctrl``+left-click (no floating move live) should add a frame after the active one (REQ-IS-UI-016); the shell builds and pushes the shipped undoable ``make_add_frame_command``. The three selection tools whose Shift/Alt modifiers stay the shipped add/subtract combine gesture (REQ-IS-UI-015) — Shift+drag pans for every other tool. Mirrors ``Main_Window._SELECTION_ENTRY_TOOL_IDS``. The wrapper every :class:`~pixelart_creator.ui.tools.base.ToolContext` is actually built with (see :class:`_RecordingUndoStack`); reads ``self._undo_stack``/``self._record_trace``/``self._recording_document`` live at each push, so `set_undo_stack`/`set_recording` need not rebuild it. A middle press awaiting the click/drag verdict (REQ-IS-UI-011): ``True`` between a middle press and either its release under ``CLICK_DRAG_THRESHOLD_PX`` (a click) or its promotion to ``_panning`` once the cursor travels past the threshold (a drag). A ``Ctrl``+left press awaiting the click/drag verdict (REQ-IS-UI-016, mirrors ``_middle_pending``): ``True`` between the press and either its release under ``CLICK_DRAG_THRESHOLD_PX`` (adds a frame) or its promotion to an ordinary paint/floating-move drag once the cursor travels past the threshold. The persisted Favourites model a plain wheel notch / unmodified middle click travel (REQ-IS-UI-008/-012); ``None`` until the shell binds one via :meth:`set_favourites_model`. The ``timestamp()`` of the RightButton press currently being dispatched through ``_menu_hook``, ``None`` for the keyboard (Menu key / Shift+F10) trigger. Consumed once via :meth:`pop_pending_right_press_timestamp` — deliberately NOT threaded as a third positional argument to ``_menu_hook`` itself, so the hook&apos;s signature (``Callable[[int, int], None]``) and every existing 2-argument hook (tests included) stay unchanged. Live mirror-centre override fed to ``logic.symmetry.mirror`` via each stroke&apos;s :class:`ToolContext` (D-28/CF-93); ``None`` keeps the shipped canvas-centre default. Fed by the shell&apos;s Symmetry_Panel. The guide currently being dragged (D-11), or ``None``. Raw (pre-snap) scene point at the start of the current stroke — the perspective direction-lock anchor (``logic.grids.perspective_snap``).</extracomment>
         <translation>キャンバス</translation>
     </message>
     <message>
-        <location filename="../ui/canvas_view.py" line="320"/>
-        <location filename="../ui/canvas_view.py" line="1445"/>
+        <location filename="../ui/canvas_view.py" line="321"/>
+        <location filename="../ui/canvas_view.py" line="1453"/>
         <source>Pixel canvas: left-click to paint, middle-drag to pan</source>
         <translation>ピクセルキャンバス: 左クリックで描画、中ボタンのドラッグでパン</translation>
     </message>
     <message>
-        <location filename="../ui/canvas_view.py" line="1335"/>
+        <location filename="../ui/canvas_view.py" line="1343"/>
         <source>Remove guide</source>
         <translation>ガイドを削除</translation>
     </message>
     <message>
-        <location filename="../ui/canvas_view.py" line="1346"/>
+        <location filename="../ui/canvas_view.py" line="1354"/>
         <source>No canvas actions yet</source>
         <translation>キャンバス操作はまだありません</translation>
     </message>
@@ -2564,6 +2588,80 @@
     </message>
 </context>
 <context>
+    <name>Integrity_Notices</name>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="55"/>
+        <source>Last Layer in Frame</source>
+        <translation>フレームの最後のレイヤー</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="56"/>
+        <source>Every frame needs at least one layer that is not a group, so this change was not made.</source>
+        <translation>どのフレームにもグループではないレイヤーが少なくとも 1 つ必要なため、この変更は行われませんでした。</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="77"/>
+        <source>The project could not be opened again in its current state, so it was not saved.</source>
+        <translation>現在の状態ではプロジェクトを再度開くことができないため、保存されませんでした。</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="85"/>
+        <source>Could not save %1:
+%2</source>
+        <translation>%1 を保存できませんでした:
+%2</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="91"/>
+        <source>Save Failed</source>
+        <translation>保存に失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="110"/>
+        <source>Replace File?</source>
+        <translation>ファイルを置き換えますか?</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="112"/>
+        <source>The project will be saved as %1, which already exists. Do you want to replace it?</source>
+        <translation>プロジェクトは %1 として保存されますが、このファイルは既に存在します。置き換えますか?</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="119"/>
+        <source>Replace</source>
+        <translation>置き換え</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../ui/integrity_notices.py" line="145"/>
+        <source>The masks of these %n groups did not match the canvas size and were removed:
+%1</source>
+        <translation>
+            <numerusform>%n 個のグループのマスクは、キャンバスサイズと一致しなかったため削除されました:
+%1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="166"/>
+        <source>Group Mask Removed</source>
+        <translation>グループのマスクを削除しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="182"/>
+        <source>The map has %1 tile layers, more than the limit of %2.</source>
+        <translation>マップには %1 個のタイルレイヤーがあり、上限の %2 個を超えています。</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="198"/>
+        <source>%1 had been renamed, moved or deleted, so the project was saved again in the same folder.</source>
+        <translation>%1 は名前が変更されたか、移動または削除されていたため、プロジェクトを同じフォルダーに保存し直しました。</translation>
+    </message>
+    <message>
+        <location filename="../ui/integrity_notices.py" line="205"/>
+        <source>File Saved Again</source>
+        <translation>ファイルを保存し直しました</translation>
+    </message>
+</context>
+<context>
     <name>Iso_Grid_Dialog</name>
     <message>
         <location filename="../ui/iso_grid_dialog.py" line="122"/>
@@ -2625,175 +2723,175 @@
 <context>
     <name>Layer_Panel</name>
     <message>
-        <location filename="../ui/layer_panel.py" line="443"/>
+        <location filename="../ui/layer_panel.py" line="446"/>
         <source>Normal</source>
-        <extracomment>Emitted with the selected node (``Layer`` / ``LayerGroup`` / ``None``). Emitted when the &quot;edit mask&quot; toggle flips (route paint to the mask buffer). Emitted when a mask attach/remove/edit is refused because the target node is locked (D-05); the shell surfaces a &quot;layer is locked&quot; notice.</extracomment>
+        <extracomment>Emitted with the selected node (``Layer`` / ``LayerGroup`` / ``None``). Emitted ``(enabled, node)`` when the mask-edit target changes: the toggle flips or another node is selected (route paint to that node&apos;s mask). Emitted when a mask attach/remove/edit is refused because the target node is locked (D-05); the shell surfaces a &quot;layer is locked&quot; notice.</extracomment>
         <translation>通常</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="444"/>
+        <location filename="../ui/layer_panel.py" line="447"/>
         <source>Multiply</source>
         <translation>乗算</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="445"/>
+        <location filename="../ui/layer_panel.py" line="448"/>
         <source>Screen</source>
         <translation>スクリーン</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="446"/>
+        <location filename="../ui/layer_panel.py" line="449"/>
         <source>Overlay</source>
         <translation>オーバーレイ</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="447"/>
+        <location filename="../ui/layer_panel.py" line="450"/>
         <source>Darken</source>
         <translation>比較（暗）</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="448"/>
+        <location filename="../ui/layer_panel.py" line="451"/>
         <source>Lighten</source>
         <translation>比較（明）</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="449"/>
+        <location filename="../ui/layer_panel.py" line="452"/>
         <source>Colour Dodge</source>
         <translation>覆い焼きカラー</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="450"/>
+        <location filename="../ui/layer_panel.py" line="453"/>
         <source>Colour Burn</source>
         <translation>焼き込みカラー</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="451"/>
+        <location filename="../ui/layer_panel.py" line="454"/>
         <source>Hard Light</source>
         <translation>ハードライト</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="452"/>
+        <location filename="../ui/layer_panel.py" line="455"/>
         <source>Soft Light</source>
         <translation>ソフトライト</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="453"/>
+        <location filename="../ui/layer_panel.py" line="456"/>
         <source>Difference</source>
         <translation>差</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="454"/>
+        <location filename="../ui/layer_panel.py" line="457"/>
         <source>Exclusion</source>
         <translation>除外</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="650"/>
+        <location filename="../ui/layer_panel.py" line="656"/>
         <source>Layer</source>
         <translation>レイヤー</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="654"/>
-        <location filename="../ui/layer_panel.py" line="883"/>
+        <location filename="../ui/layer_panel.py" line="660"/>
+        <location filename="../ui/layer_panel.py" line="892"/>
         <source>Add Layer</source>
         <translation>レイヤーを追加</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="667"/>
-        <location filename="../ui/layer_panel.py" line="884"/>
+        <location filename="../ui/layer_panel.py" line="676"/>
+        <location filename="../ui/layer_panel.py" line="893"/>
         <source>Remove Layer</source>
         <translation>レイヤーを削除</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="680"/>
-        <location filename="../ui/layer_panel.py" line="885"/>
+        <location filename="../ui/layer_panel.py" line="689"/>
+        <location filename="../ui/layer_panel.py" line="894"/>
         <source>Duplicate Layer</source>
         <translation>レイヤーを複製</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="689"/>
-        <location filename="../ui/layer_panel.py" line="886"/>
+        <location filename="../ui/layer_panel.py" line="698"/>
+        <location filename="../ui/layer_panel.py" line="895"/>
         <source>Group</source>
         <translation>グループ</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="693"/>
+        <location filename="../ui/layer_panel.py" line="702"/>
         <source>Group Layers</source>
         <translation>レイヤーをグループ化</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="705"/>
+        <location filename="../ui/layer_panel.py" line="714"/>
         <source>Ungroup Layers</source>
         <translation>レイヤーのグループ解除</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="726"/>
-        <location filename="../ui/layer_panel.py" line="871"/>
-        <location filename="../ui/layer_panel.py" line="891"/>
+        <location filename="../ui/layer_panel.py" line="735"/>
+        <location filename="../ui/layer_panel.py" line="880"/>
+        <location filename="../ui/layer_panel.py" line="900"/>
         <source>Add Mask</source>
         <translation>マスクを追加</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="733"/>
-        <location filename="../ui/layer_panel.py" line="871"/>
+        <location filename="../ui/layer_panel.py" line="742"/>
+        <location filename="../ui/layer_panel.py" line="880"/>
         <source>Remove Mask</source>
         <translation>マスクを削除</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="757"/>
+        <location filename="../ui/layer_panel.py" line="766"/>
         <source>Toggle Reference</source>
         <translation>リファレンスを切り替え</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="767"/>
+        <location filename="../ui/layer_panel.py" line="776"/>
         <source>Smart</source>
         <translation>スマート</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="771"/>
+        <location filename="../ui/layer_panel.py" line="780"/>
         <source>Create Smart Layer</source>
         <translation>スマートレイヤーを作成</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="828"/>
+        <location filename="../ui/layer_panel.py" line="837"/>
         <source>Move Layer</source>
         <translation>レイヤーを移動</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="877"/>
+        <location filename="../ui/layer_panel.py" line="886"/>
         <source>Layers panel</source>
         <translation>レイヤーパネル</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="878"/>
+        <location filename="../ui/layer_panel.py" line="887"/>
         <source>Layer actions</source>
         <translation>レイヤー操作</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="879"/>
+        <location filename="../ui/layer_panel.py" line="888"/>
         <source>Layer tree</source>
         <translation>レイヤーツリー</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="881"/>
+        <location filename="../ui/layer_panel.py" line="890"/>
         <source>Layers top-to-bottom; drag to reorder or re-parent</source>
         <translation>レイヤーを上から下の順に表示 (ドラッグで並べ替え・親を変更)</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="887"/>
+        <location filename="../ui/layer_panel.py" line="896"/>
         <source>Ungroup</source>
         <translation>グループ解除</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="888"/>
+        <location filename="../ui/layer_panel.py" line="897"/>
         <source>Edit Mask</source>
         <translation>マスクを編集</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="889"/>
+        <location filename="../ui/layer_panel.py" line="898"/>
         <source>Reference</source>
         <translation>リファレンス</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="890"/>
+        <location filename="../ui/layer_panel.py" line="899"/>
         <source>Smart Layer</source>
         <translation>スマートレイヤー</translation>
     </message>
@@ -2801,168 +2899,168 @@
 <context>
     <name>Macro_Controls</name>
     <message>
-        <location filename="../ui/macro_controls.py" line="144"/>
+        <location filename="../ui/macro_controls.py" line="145"/>
         <source>Running…</source>
         <extracomment>``(Macro, label)`` — the host should replay this macro on the active document (as one undoable grouped command, REQ-P8-UI-002). ``(recording,)`` — recording started / stopped (view state, not undoable). The user asked to cancel the in-flight automation run (C-07); the host relays this to ``Automation_Controller.cancel()``.</extracomment>
         <translation>実行中…</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="146"/>
+        <location filename="../ui/macro_controls.py" line="147"/>
         <source>Done</source>
         <translation>完了</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="147"/>
+        <location filename="../ui/macro_controls.py" line="148"/>
         <source>Idle</source>
         <translation>待機中</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="187"/>
+        <location filename="../ui/macro_controls.py" line="193"/>
         <source>Macro Error</source>
         <translation>マクロエラー</translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/macro_controls.py" line="195"/>
+        <location filename="../ui/macro_controls.py" line="201"/>
         <source>Recording %1 (%n steps)</source>
         <translation>
             <numerusform>%1 を記録中 (%n ステップ)</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="217"/>
+        <location filename="../ui/macro_controls.py" line="223"/>
         <source>Macro</source>
         <translation>マクロ</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="235"/>
+        <location filename="../ui/macro_controls.py" line="241"/>
         <source>Save Macro</source>
         <translation>マクロを保存</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="237"/>
-        <location filename="../ui/macro_controls.py" line="263"/>
+        <location filename="../ui/macro_controls.py" line="243"/>
+        <location filename="../ui/macro_controls.py" line="269"/>
         <source>Macro files (*%1)</source>
         <translation>マクロファイル (*%1)</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="246"/>
+        <location filename="../ui/macro_controls.py" line="252"/>
         <source>Save Macro Failed</source>
         <translation>マクロの保存に失敗しました</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="261"/>
+        <location filename="../ui/macro_controls.py" line="267"/>
         <source>Load Macro</source>
         <translation>マクロを読み込み</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="272"/>
+        <location filename="../ui/macro_controls.py" line="278"/>
         <source>Load Macro Failed</source>
         <translation>マクロの読み込みに失敗しました</translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/macro_controls.py" line="307"/>
+        <location filename="../ui/macro_controls.py" line="313"/>
         <source>Recording… %n steps captured</source>
         <translation>
             <numerusform>記録中… %n ステップを取得済み</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="310"/>
+        <location filename="../ui/macro_controls.py" line="316"/>
         <source>Not recording</source>
         <translation>記録していません</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="314"/>
+        <location filename="../ui/macro_controls.py" line="320"/>
         <source>Stop Recording</source>
         <translation>記録を停止</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="314"/>
+        <location filename="../ui/macro_controls.py" line="320"/>
         <source>Record Macro</source>
         <translation>マクロを記録</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="316"/>
+        <location filename="../ui/macro_controls.py" line="322"/>
         <source>Replay</source>
         <translation>再生</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="317"/>
+        <location filename="../ui/macro_controls.py" line="323"/>
         <source>Save…</source>
         <translation>保存…</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="318"/>
+        <location filename="../ui/macro_controls.py" line="324"/>
         <source>Load…</source>
         <translation>読み込み…</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="319"/>
+        <location filename="../ui/macro_controls.py" line="325"/>
         <source>Remove</source>
         <translation>削除</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="320"/>
+        <location filename="../ui/macro_controls.py" line="326"/>
         <source>Cancel</source>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="321"/>
+        <location filename="../ui/macro_controls.py" line="327"/>
         <source>Macro controls</source>
         <translation>マクロのコントロール</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="322"/>
+        <location filename="../ui/macro_controls.py" line="328"/>
         <source>Record or stop a macro</source>
         <translation>マクロの記録を開始または停止</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="323"/>
+        <location filename="../ui/macro_controls.py" line="329"/>
         <source>Macro recording status</source>
         <translation>マクロ記録の状態</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="324"/>
+        <location filename="../ui/macro_controls.py" line="330"/>
         <source>Recorded and loaded macros</source>
         <translation>記録済みおよび読み込み済みのマクロ</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="325"/>
+        <location filename="../ui/macro_controls.py" line="331"/>
         <source>Replay the selected macro</source>
         <translation>選択したマクロを再生</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="326"/>
+        <location filename="../ui/macro_controls.py" line="332"/>
         <source>Save the selected macro</source>
         <translation>選択したマクロを保存</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="327"/>
+        <location filename="../ui/macro_controls.py" line="333"/>
         <source>Load a macro from a file</source>
         <translation>ファイルからマクロを読み込む</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="328"/>
+        <location filename="../ui/macro_controls.py" line="334"/>
         <source>Remove the selected macro</source>
         <translation>選択したマクロを削除</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="329"/>
+        <location filename="../ui/macro_controls.py" line="335"/>
         <source>Cancel the running automation</source>
         <translation>実行中の自動化をキャンセル</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="331"/>
+        <location filename="../ui/macro_controls.py" line="337"/>
         <source>Stops the in-flight automation run; enabled only while busy.</source>
         <translation>実行中の自動化を停止します。処理中のみ有効です。</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="333"/>
+        <location filename="../ui/macro_controls.py" line="339"/>
         <source>Progress</source>
         <translation>進行状況</translation>
     </message>
     <message>
-        <location filename="../ui/macro_controls.py" line="334"/>
+        <location filename="../ui/macro_controls.py" line="340"/>
         <source>Macro replay progress</source>
         <translation>マクロ再生の進行状況</translation>
     </message>
@@ -2970,474 +3068,472 @@
 <context>
     <name>Main_Window</name>
     <message>
-        <location filename="../ui/main_window.py" line="1325"/>
-        <location filename="../ui/main_window.py" line="5862"/>
+        <location filename="../ui/main_window.py" line="1455"/>
+        <location filename="../ui/main_window.py" line="6234"/>
         <source>&amp;Undo</source>
-        <extracomment>Emitted when &quot;Use system font&quot; changes (stored here; the font itself is switched by the listener that owns it). Emitted when &quot;Pixel-perfect interface&quot; changes (stored here; it takes effect at the next launch). Live mirror-centre override from the Symmetry_Panel (D-28/CF-93); ``None`` keeps the shipped canvas-centre default. The DSL ops of the in-flight automation run (recorded into a macro on success if recording is active); ``None`` for a macro replay (a replay is not itself re-recorded). True while an in-session timelapse playback holds the active tab&apos;s canvas + the shared undo/redo actions read-only (REQ-P9-UI-016); see ``_on_timelapse_playback_lock_changed``. The cloud project id last saved to / opened from (drives version browse). D-13: the most recently fetched remote version list (cached from the last &quot;open_list&quot;/&quot;versions&quot;/&quot;save&quot; result) — feeds the read-only ``compute_sync_state`` for the Cloud menu status line and the version browser, without a network round trip on every tab switch. D-13: the version id of a restore/recover in flight, consumed once the reconstructed document lands in its new tab (see ``_on_cloud_succeeded``). Live-cursor overlays are per-tab (attached in _create_tab_aids); toggled on connect. The local member id broadcast with presence (never a token).</extracomment>
+        <extracomment>Emitted when &quot;Use system font&quot; changes (stored here; the font itself is switched by the listener that owns it). Emitted when &quot;Pixel-perfect interface&quot; changes (stored here; it takes effect at the next launch). Live mirror-centre override from the Symmetry_Panel (D-28/CF-93); ``None`` keeps the shipped canvas-centre default. The list the bundle import in progress fills with the groups whose mask it left out; read only when that import succeeds. The DSL ops of the in-flight automation run (recorded into a macro on success if recording is active); ``None`` for a macro replay (a replay is not itself re-recorded). True while an in-session timelapse playback holds the active tab&apos;s canvas + the shared undo/redo actions read-only (REQ-P9-UI-016); see ``_on_timelapse_playback_lock_changed``. The cloud project id last saved to / opened from (drives version browse). D-13: the most recently fetched remote version list (cached from the last &quot;open_list&quot;/&quot;versions&quot;/&quot;save&quot; result) — feeds the read-only ``compute_sync_state`` for the Cloud menu status line and the version browser, without a network round trip on every tab switch. D-13: the version id of a restore/recover in flight, consumed once the reconstructed document lands in its new tab (see ``_on_cloud_succeeded``). The list the restore/recover job in flight fills with the groups whose mask it left out; a new one per operation, read only on its success. Live-cursor overlays are per-tab (attached in _create_tab_aids); toggled on connect. The local member id broadcast with presence (never a token).</extracomment>
         <translation>元に戻す</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="1327"/>
-        <location filename="../ui/main_window.py" line="5863"/>
+        <location filename="../ui/main_window.py" line="1457"/>
+        <location filename="../ui/main_window.py" line="6235"/>
         <source>&amp;Redo</source>
         <translation>やり直す</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="2260"/>
+        <location filename="../ui/main_window.py" line="2394"/>
         <source>Untitled</source>
         <translation>無題</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="2835"/>
+        <location filename="../ui/main_window.py" line="3084"/>
         <source>Add Frame</source>
         <translation>フレームを追加</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3193"/>
+        <location filename="../ui/main_window.py" line="3453"/>
         <source>Unsaved Changes</source>
         <translation>未保存の変更</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3196"/>
+        <location filename="../ui/main_window.py" line="3456"/>
         <source>The current document has unsaved changes. Save it before opening the dropped project?</source>
         <translation>現在のドキュメントには未保存の変更があります。ドロップされたプロジェクトを開く前に保存しますか?</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3201"/>
+        <location filename="../ui/main_window.py" line="3461"/>
         <source>Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3203"/>
+        <location filename="../ui/main_window.py" line="3463"/>
         <source>Discard</source>
         <translation>破棄</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3205"/>
+        <location filename="../ui/main_window.py" line="3465"/>
         <source>Cancel</source>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3238"/>
+        <location filename="../ui/main_window.py" line="3498"/>
         <source>Load Palette</source>
         <translation>パレットを読み込み</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3266"/>
-        <location filename="../ui/main_window.py" line="4350"/>
+        <location filename="../ui/main_window.py" line="2651"/>
         <source>Save Project</source>
         <translation>プロジェクトを保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3268"/>
-        <location filename="../ui/main_window.py" line="4333"/>
-        <location filename="../ui/main_window.py" line="4352"/>
+        <location filename="../ui/main_window.py" line="2653"/>
+        <location filename="../ui/main_window.py" line="4608"/>
         <source>Pixel projects (*%1)</source>
         <translation>ピクセルプロジェクト (*%1)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3278"/>
+        <location filename="../ui/main_window.py" line="3526"/>
         <source>Unsupported file type: %1</source>
         <translation>サポートされていないファイル形式です: %1</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3289"/>
+        <location filename="../ui/main_window.py" line="3537"/>
         <source>Layer is locked.</source>
         <translation>レイヤーはロックされています。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3304"/>
+        <location filename="../ui/main_window.py" line="3570"/>
         <source>This is the last remaining frame; a document must keep at least one.</source>
         <translation>これは最後のフレームです。ドキュメントには少なくとも 1 つのフレームが必要です。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3317"/>
+        <location filename="../ui/main_window.py" line="3583"/>
         <source>Click was outside the document.</source>
         <translation>ドキュメントの外側がクリックされました。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3330"/>
+        <location filename="../ui/main_window.py" line="3596"/>
         <source>This layer cannot be edited directly.</source>
         <translation>このレイヤーは直接編集できません。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3343"/>
+        <location filename="../ui/main_window.py" line="3609"/>
         <source>No change: the colour already matched.</source>
         <translation>変更なし: 色はすでに一致していました。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3356"/>
+        <location filename="../ui/main_window.py" line="3622"/>
         <source>No tileset bound to this tilemap yet.</source>
         <translation>このタイルマップには、まだタイルセットが関連付けられていません。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3368"/>
+        <location filename="../ui/main_window.py" line="3634"/>
         <source>Select a tile first.</source>
         <translation>先にタイルを選択してください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3375"/>
+        <location filename="../ui/main_window.py" line="3641"/>
         <source>Open a document before loading a palette.</source>
         <translation>パレットを読み込む前にドキュメントを開いてください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3383"/>
+        <location filename="../ui/main_window.py" line="3649"/>
         <source>Import Failed</source>
         <translation>インポートに失敗しました</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3384"/>
+        <location filename="../ui/main_window.py" line="3650"/>
         <source>Could not import %1:
 %2</source>
         <translation>%1 をインポートできませんでした:
 %2</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3402"/>
+        <location filename="../ui/main_window.py" line="3668"/>
         <source>Open Failed</source>
         <translation>開くことに失敗しました</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3403"/>
+        <location filename="../ui/main_window.py" line="3669"/>
         <source>Could not open %1:
 %2</source>
         <translation>%1 を開けませんでした:
 %2</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3527"/>
+        <location filename="../ui/main_window.py" line="3793"/>
         <source>Copying selection — release, Enter to commit, Esc to cancel</source>
         <extracomment>Incoming tool ids that discard the active selection on entry (REQ-IS-UI-029). Re-activating an already-active selection tool is included deliberately, so it doubles as a start-fresh gesture — an assumption, flagged and cheap to reverse. Every other incoming tool leaves the selection untouched, so mask-constrained drawing (REQ-P2-LOGIC-006) survives a tool switch.</extracomment>
         <translation>選択範囲をコピー中 — ボタンを離し、Enter キーで確定、Esc キーでキャンセル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3532"/>
+        <location filename="../ui/main_window.py" line="3798"/>
         <source>Moving selection — hold Ctrl to copy; Enter to commit, Esc to cancel</source>
         <translation>選択範囲を移動中 — Ctrl キーを押したままでコピー、Enter キーで確定、Esc キーでキャンセル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3643"/>
+        <location filename="../ui/main_window.py" line="3909"/>
         <source>Add Shade Ramp</source>
         <translation>カラーランプを追加</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3663"/>
-        <location filename="../ui/main_window.py" line="3673"/>
+        <location filename="../ui/main_window.py" line="3929"/>
+        <location filename="../ui/main_window.py" line="3939"/>
         <source>Constrain to Palette</source>
         <translation>パレットに制限</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3694"/>
-        <location filename="../ui/main_window.py" line="3705"/>
-        <location filename="../ui/main_window.py" line="5886"/>
+        <location filename="../ui/main_window.py" line="3960"/>
+        <location filename="../ui/main_window.py" line="3971"/>
+        <location filename="../ui/main_window.py" line="6258"/>
         <source>Colour Cycling</source>
         <translation>カラーサイクリング</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3695"/>
+        <location filename="../ui/main_window.py" line="3961"/>
         <source>Colour cycling applies to indexed documents.</source>
         <translation>カラーサイクリングはインデックスカラーのドキュメントに適用されます。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3715"/>
+        <location filename="../ui/main_window.py" line="3981"/>
         <source>Colour Cycle</source>
         <translation>カラーサイクリング</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3733"/>
+        <location filename="../ui/main_window.py" line="3999"/>
         <source>Extract Palette</source>
         <translation>パレットを抽出</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3744"/>
-        <location filename="../ui/main_window.py" line="3764"/>
-        <location filename="../ui/main_window.py" line="3774"/>
+        <location filename="../ui/main_window.py" line="4010"/>
+        <location filename="../ui/main_window.py" line="4030"/>
+        <location filename="../ui/main_window.py" line="4040"/>
         <source>Palette Swap</source>
         <translation>パレットスワップ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3745"/>
+        <location filename="../ui/main_window.py" line="4011"/>
         <source>Palette swap applies to indexed documents.</source>
         <translation>パレットスワップはインデックスカラーのドキュメントに適用されます。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3799"/>
-        <location filename="../ui/main_window.py" line="3809"/>
+        <location filename="../ui/main_window.py" line="4065"/>
+        <location filename="../ui/main_window.py" line="4075"/>
         <source>Convert to Indexed</source>
         <translation>インデックスカラーに変換</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3831"/>
-        <location filename="../ui/main_window.py" line="3841"/>
+        <location filename="../ui/main_window.py" line="4097"/>
+        <location filename="../ui/main_window.py" line="4107"/>
         <source>Convert to RGBA</source>
         <translation>RGBA に変換</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="3969"/>
+        <location filename="../ui/main_window.py" line="4235"/>
         <source>Register Selection</source>
         <translation>選択範囲を登録</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4062"/>
+        <location filename="../ui/main_window.py" line="4328"/>
         <source>Choose a new folder for the imported project</source>
         <translation>インポートしたプロジェクトの新しいフォルダーを選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4071"/>
+        <location filename="../ui/main_window.py" line="4337"/>
         <source>&quot;%1&quot; already exists. Choose a name for a new folder.</source>
         <translation>“%1” は既に存在します。新しいフォルダーの名前を選択してください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4090"/>
+        <location filename="../ui/main_window.py" line="4364"/>
         <source>Imported Project</source>
         <translation>インポートしたプロジェクト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4331"/>
+        <location filename="../ui/main_window.py" line="4606"/>
         <source>Open Project</source>
         <translation>プロジェクトを開く</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4361"/>
+        <location filename="../ui/main_window.py" line="4637"/>
         <source>Cloud project name:</source>
         <translation>クラウドプロジェクト名:</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4366"/>
+        <location filename="../ui/main_window.py" line="4642"/>
         <source>Enter a project name.</source>
         <translation>プロジェクト名を入力してください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4375"/>
+        <location filename="../ui/main_window.py" line="4651"/>
         <source>Connect to a cloud provider first.</source>
         <translation>先にクラウドプロバイダーに接続してください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4409"/>
+        <location filename="../ui/main_window.py" line="4685"/>
         <source>Cloud status: —</source>
         <translation>クラウドの状態: —</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4417"/>
+        <location filename="../ui/main_window.py" line="4693"/>
         <source>Cloud status: Up to date</source>
         <translation>クラウドの状態: 最新</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4419"/>
+        <location filename="../ui/main_window.py" line="4695"/>
         <source>Cloud status: Not yet saved to cloud</source>
         <translation>クラウドの状態: クラウドに未保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4421"/>
+        <location filename="../ui/main_window.py" line="4697"/>
         <source>Cloud status: Newer version in cloud</source>
         <translation>クラウドの状態: クラウドに新しいバージョンあり</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4422"/>
+        <location filename="../ui/main_window.py" line="4698"/>
         <source>Cloud status: Diverged</source>
         <translation>クラウドの状態: 分岐</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4428"/>
+        <location filename="../ui/main_window.py" line="4704"/>
         <source>Real-time</source>
         <translation>リアルタイム</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4431"/>
-        <location filename="../ui/main_window.py" line="4595"/>
+        <location filename="../ui/main_window.py" line="4707"/>
+        <location filename="../ui/main_window.py" line="4948"/>
         <source>Open a document first.</source>
         <translation>先にドキュメントを開いてください。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4433"/>
+        <location filename="../ui/main_window.py" line="4709"/>
         <source>Your member id:</source>
         <translation>自分のメンバー ID:</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4470"/>
+        <location filename="../ui/main_window.py" line="4746"/>
         <source>Real-time. {msg}</source>
         <translation>リアルタイム。{msg}</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4472"/>
+        <location filename="../ui/main_window.py" line="4748"/>
         <source>Real-time: {msg}</source>
         <translation>リアルタイム: {msg}</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4579"/>
+        <location filename="../ui/main_window.py" line="4932"/>
         <source>Merge</source>
         <translation>マージ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4590"/>
+        <location filename="../ui/main_window.py" line="4943"/>
         <source>Save to Cloud</source>
         <translation>クラウドに保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4612"/>
+        <location filename="../ui/main_window.py" line="4965"/>
         <source>Open from Cloud</source>
         <translation>クラウドから開く</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4630"/>
-        <location filename="../ui/main_window.py" line="4747"/>
+        <location filename="../ui/main_window.py" line="4983"/>
+        <location filename="../ui/main_window.py" line="5112"/>
         <source>Cloud Version History</source>
         <translation>クラウドのバージョン履歴</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4717"/>
+        <location filename="../ui/main_window.py" line="5078"/>
         <source>Saved to cloud.</source>
         <translation>クラウドに保存しました。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4724"/>
+        <location filename="../ui/main_window.py" line="5085"/>
         <source>Cloud Project</source>
         <translation>クラウドプロジェクト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4726"/>
+        <location filename="../ui/main_window.py" line="5087"/>
         <source>Recovered</source>
         <translation>復旧済み</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4734"/>
+        <location filename="../ui/main_window.py" line="5095"/>
         <source>Restored from cloud.</source>
         <translation>クラウドから復元しました。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4748"/>
+        <location filename="../ui/main_window.py" line="5113"/>
         <source>No versions found for this project.</source>
         <translation>このプロジェクトのバージョンが見つかりません。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4775"/>
+        <location filename="../ui/main_window.py" line="5147"/>
         <source>Cloud</source>
         <translation>クラウド</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="4901"/>
+        <location filename="../ui/main_window.py" line="5273"/>
         <source>Clear Selection</source>
         <translation>選択範囲を消去</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5016"/>
+        <location filename="../ui/main_window.py" line="5388"/>
         <source>Flip Horizontal</source>
         <translation>左右反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5019"/>
+        <location filename="../ui/main_window.py" line="5391"/>
         <source>Flip Vertical</source>
         <translation>上下反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5023"/>
+        <location filename="../ui/main_window.py" line="5395"/>
         <source>Rotate 90° CW</source>
         <translation>90° 時計回りに回転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5028"/>
+        <location filename="../ui/main_window.py" line="5400"/>
         <source>Rotate 90° CCW</source>
         <translation>90° 反時計回りに回転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5049"/>
-        <location filename="../ui/main_window.py" line="5054"/>
-        <location filename="../ui/main_window.py" line="5062"/>
-        <location filename="../ui/main_window.py" line="5073"/>
-        <location filename="../ui/main_window.py" line="5080"/>
+        <location filename="../ui/main_window.py" line="5421"/>
+        <location filename="../ui/main_window.py" line="5426"/>
+        <location filename="../ui/main_window.py" line="5434"/>
+        <location filename="../ui/main_window.py" line="5445"/>
+        <location filename="../ui/main_window.py" line="5452"/>
         <source>Scale Canvas</source>
         <translation>キャンバスを拡大縮小</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5109"/>
-        <location filename="../ui/main_window.py" line="5114"/>
+        <location filename="../ui/main_window.py" line="5481"/>
+        <location filename="../ui/main_window.py" line="5486"/>
         <source>Canvas Size</source>
         <translation>キャンバスサイズ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5136"/>
+        <location filename="../ui/main_window.py" line="5508"/>
         <source>Rotate (RotSprite)</source>
         <translation>回転 (RotSprite)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5360"/>
+        <location filename="../ui/main_window.py" line="5732"/>
         <source>Pixel-perfect interface: the change applies the next time the application starts.</source>
         <translation>ピクセルパーフェクトインターフェイス: 変更は次回アプリケーションを起動したときに適用されます。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5488"/>
-        <location filename="../ui/main_window.py" line="5499"/>
+        <location filename="../ui/main_window.py" line="5860"/>
+        <location filename="../ui/main_window.py" line="5871"/>
         <source>Open Tileset Image</source>
         <translation>タイルセット画像を開く</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5490"/>
+        <location filename="../ui/main_window.py" line="5862"/>
         <source>Images (*.png *.jpg *.jpeg *.bmp *.gif)</source>
         <translation>画像 (*.png *.jpg *.jpeg *.bmp *.gif)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5514"/>
+        <location filename="../ui/main_window.py" line="5886"/>
         <source>New Tileset</source>
         <translation>新しいタイルセット</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5524"/>
+        <location filename="../ui/main_window.py" line="5896"/>
         <source>Add Tileset</source>
         <translation>タイルセットを追加</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5534"/>
-        <location filename="../ui/main_window.py" line="5585"/>
+        <location filename="../ui/main_window.py" line="5906"/>
+        <location filename="../ui/main_window.py" line="5957"/>
         <source>Attach Tileset</source>
         <translation>タイルセットを関連付け</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5547"/>
+        <location filename="../ui/main_window.py" line="5919"/>
         <source>Tilemap</source>
         <translation>タイルマップ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5550"/>
+        <location filename="../ui/main_window.py" line="5922"/>
         <source>Layer 1</source>
         <translation>レイヤー 1</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5557"/>
+        <location filename="../ui/main_window.py" line="5929"/>
         <source>Add Tilemap</source>
         <translation>タイルマップを追加</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5577"/>
+        <location filename="../ui/main_window.py" line="5949"/>
         <source>Import Tilemap</source>
         <translation>タイルマップをインポート</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5609"/>
+        <location filename="../ui/main_window.py" line="5981"/>
         <source>Export Tiled Map</source>
         <translation>Tiled マップをエクスポート</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5610"/>
+        <location filename="../ui/main_window.py" line="5982"/>
         <source>There is no tilemap to export.</source>
         <translation>エクスポートするタイルマップがありません。</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5638"/>
+        <location filename="../ui/main_window.py" line="6010"/>
         <source>Exporting…</source>
         <translation>エクスポート中…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5643"/>
+        <location filename="../ui/main_window.py" line="6015"/>
         <source>Exporting %1 of %2…</source>
         <translation>%2 件中 %1 件をエクスポート中…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5686"/>
+        <location filename="../ui/main_window.py" line="6058"/>
         <source>Export Failed</source>
         <translation>エクスポートに失敗しました</translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/main_window.py" line="5688"/>
+        <location filename="../ui/main_window.py" line="6060"/>
         <source>%n export target(s) failed:
 %2</source>
         <translation>
@@ -3446,750 +3542,750 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/main_window.py" line="5696"/>
+        <location filename="../ui/main_window.py" line="6068"/>
         <source>Export complete (%n file(s)).</source>
         <translation>
             <numerusform>エクスポートが完了しました (%n ファイル)。</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5746"/>
+        <location filename="../ui/main_window.py" line="6118"/>
         <source>Automation</source>
         <translation>自動化</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5768"/>
+        <location filename="../ui/main_window.py" line="6140"/>
         <source>Automation Error</source>
         <translation>自動化エラー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5786"/>
+        <location filename="../ui/main_window.py" line="6158"/>
         <source>Running automation…</source>
         <translation>自動化を実行中…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5832"/>
+        <location filename="../ui/main_window.py" line="6204"/>
         <source>Assistant edit</source>
         <translation>アシスタントによる編集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5874"/>
+        <location filename="../ui/main_window.py" line="6246"/>
         <source>PixelArt Creator</source>
         <translation>PixelArt Creator</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5876"/>
+        <location filename="../ui/main_window.py" line="6248"/>
         <source>Tools</source>
         <translation>ツール</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5877"/>
+        <location filename="../ui/main_window.py" line="6249"/>
         <source>Palette</source>
         <translation>パレット</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5878"/>
+        <location filename="../ui/main_window.py" line="6250"/>
         <source>Symmetry</source>
         <translation>対称</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5879"/>
+        <location filename="../ui/main_window.py" line="6251"/>
         <source>Layers</source>
         <translation>レイヤー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5880"/>
+        <location filename="../ui/main_window.py" line="6252"/>
         <source>Timeline</source>
         <translation>タイムライン</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5881"/>
+        <location filename="../ui/main_window.py" line="6253"/>
         <source>Onion Skin</source>
         <translation>オニオンスキン</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5882"/>
+        <location filename="../ui/main_window.py" line="6254"/>
         <source>Frame Tags</source>
         <translation>フレームタグ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5883"/>
+        <location filename="../ui/main_window.py" line="6255"/>
         <source>Palette Editor</source>
         <translation>パレットエディター</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5884"/>
+        <location filename="../ui/main_window.py" line="6256"/>
         <source>Constraints</source>
         <translation>制約</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5885"/>
+        <location filename="../ui/main_window.py" line="6257"/>
         <source>Shade Ramps</source>
         <translation>カラーランプ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5887"/>
+        <location filename="../ui/main_window.py" line="6259"/>
         <source>Analytics</source>
         <translation>分析</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5888"/>
+        <location filename="../ui/main_window.py" line="6260"/>
         <source>Tileset Editor</source>
         <translation>タイルセットエディター</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5889"/>
+        <location filename="../ui/main_window.py" line="6261"/>
         <source>Tilemap Layers</source>
         <translation>タイルマップレイヤー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5890"/>
+        <location filename="../ui/main_window.py" line="6262"/>
         <source>Tilemap Canvas</source>
         <translation>タイルマップキャンバス</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5891"/>
+        <location filename="../ui/main_window.py" line="6263"/>
         <source>Batch Export</source>
         <translation>一括エクスポート</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5892"/>
+        <location filename="../ui/main_window.py" line="6264"/>
         <source>Macros</source>
         <translation>マクロ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5893"/>
+        <location filename="../ui/main_window.py" line="6265"/>
         <source>Script Runner</source>
         <translation>スクリプトランナー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5894"/>
+        <location filename="../ui/main_window.py" line="6266"/>
         <source>Plugins</source>
         <translation>プラグイン</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5895"/>
+        <location filename="../ui/main_window.py" line="6267"/>
         <source>Batch Recolour</source>
         <translation>一括色替え</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5896"/>
+        <location filename="../ui/main_window.py" line="6268"/>
         <source>Procedural Generation</source>
         <translation>プロシージャル生成</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5897"/>
+        <location filename="../ui/main_window.py" line="6269"/>
         <source>Shared Projects</source>
         <translation>共有プロジェクト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5898"/>
+        <location filename="../ui/main_window.py" line="6270"/>
         <source>Comments</source>
         <translation>コメント</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5899"/>
+        <location filename="../ui/main_window.py" line="6271"/>
         <source>Presence</source>
         <translation>プレゼンス</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5900"/>
+        <location filename="../ui/main_window.py" line="6272"/>
         <source>Branching</source>
         <translation>ブランチ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5901"/>
+        <location filename="../ui/main_window.py" line="6273"/>
         <source>Asset Library</source>
         <translation>アセットライブラリ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5902"/>
+        <location filename="../ui/main_window.py" line="6274"/>
         <source>Asset Search</source>
         <translation>アセット検索</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5903"/>
+        <location filename="../ui/main_window.py" line="6275"/>
         <source>Asset Tagging</source>
         <translation>アセットのタグ付け</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5904"/>
+        <location filename="../ui/main_window.py" line="6276"/>
         <source>Dependency Graph</source>
         <translation>依存関係グラフ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5905"/>
+        <location filename="../ui/main_window.py" line="6277"/>
         <source>Asset Versions</source>
         <translation>アセットのバージョン</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5906"/>
+        <location filename="../ui/main_window.py" line="6278"/>
         <source>Asset Reuse</source>
         <translation>アセットの再利用</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5910"/>
+        <location filename="../ui/main_window.py" line="6282"/>
         <source>Real-Size Preview</source>
         <translation>実寸プレビュー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5911"/>
+        <location filename="../ui/main_window.py" line="6283"/>
         <source>Timelapse</source>
         <translation>タイムラプス</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5912"/>
+        <location filename="../ui/main_window.py" line="6284"/>
         <source>Reopened Recording</source>
         <translation>再度開いた記録</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5913"/>
+        <location filename="../ui/main_window.py" line="6285"/>
         <source>Open documents</source>
         <translation>開いているドキュメント</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5914"/>
+        <location filename="../ui/main_window.py" line="6286"/>
         <source>Floating selection status</source>
         <translation>フローティング選択範囲の状態</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5918"/>
+        <location filename="../ui/main_window.py" line="6290"/>
         <source>Pencil</source>
         <translation>鉛筆</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5919"/>
+        <location filename="../ui/main_window.py" line="6291"/>
         <source>Eraser</source>
         <translation>消しゴム</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5920"/>
+        <location filename="../ui/main_window.py" line="6292"/>
         <source>Fill</source>
         <translation>バケツ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5921"/>
+        <location filename="../ui/main_window.py" line="6293"/>
         <source>Line</source>
         <translation>直線</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5922"/>
+        <location filename="../ui/main_window.py" line="6294"/>
         <source>Colour picker</source>
         <translation>スポイト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5923"/>
+        <location filename="../ui/main_window.py" line="6295"/>
         <source>Rectangle</source>
         <translation>長方形</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5924"/>
+        <location filename="../ui/main_window.py" line="6296"/>
         <source>Ellipse</source>
         <translation>楕円</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5925"/>
+        <location filename="../ui/main_window.py" line="6297"/>
         <source>Rectangle select</source>
         <translation>矩形選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5926"/>
+        <location filename="../ui/main_window.py" line="6298"/>
         <source>Lasso select</source>
         <translation>投げ縄選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5927"/>
+        <location filename="../ui/main_window.py" line="6299"/>
         <source>Magic wand</source>
         <translation>自動選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5928"/>
-        <location filename="../ui/main_window.py" line="5987"/>
+        <location filename="../ui/main_window.py" line="6300"/>
+        <location filename="../ui/main_window.py" line="6359"/>
         <source>Dither</source>
         <translation>ディザ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5937"/>
+        <location filename="../ui/main_window.py" line="6309"/>
         <source>&amp;New</source>
         <translation>新規作成</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5938"/>
+        <location filename="../ui/main_window.py" line="6310"/>
         <source>&amp;Open…</source>
         <translation>開く…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5939"/>
+        <location filename="../ui/main_window.py" line="6311"/>
         <source>&amp;Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5940"/>
+        <location filename="../ui/main_window.py" line="6312"/>
         <source>Save &amp;As…</source>
         <translation>名前を付けて保存…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5941"/>
+        <location filename="../ui/main_window.py" line="6313"/>
         <source>&amp;Export…</source>
         <translation>エクスポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5942"/>
+        <location filename="../ui/main_window.py" line="6314"/>
         <source>&amp;Close</source>
         <translation>閉じる</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5944"/>
+        <location filename="../ui/main_window.py" line="6316"/>
         <source>&amp;Connect…</source>
         <translation>接続…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5945"/>
+        <location filename="../ui/main_window.py" line="6317"/>
         <source>&amp;Disconnect</source>
         <translation>切断</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5946"/>
+        <location filename="../ui/main_window.py" line="6318"/>
         <source>&amp;Save to Cloud…</source>
         <translation>クラウドに保存…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5947"/>
+        <location filename="../ui/main_window.py" line="6319"/>
         <source>&amp;Open from Cloud…</source>
         <translation>クラウドから開く…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5948"/>
+        <location filename="../ui/main_window.py" line="6320"/>
         <source>&amp;Version History…</source>
         <translation>バージョン履歴…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5950"/>
+        <location filename="../ui/main_window.py" line="6322"/>
         <source>Start &amp;Real-time…</source>
         <translation>リアルタイムを開始…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5951"/>
+        <location filename="../ui/main_window.py" line="6323"/>
         <source>Stop Real-&amp;time</source>
         <translation>リアルタイムを停止</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5952"/>
+        <location filename="../ui/main_window.py" line="6324"/>
         <source>Show &amp;Live Cursors</source>
         <translation>ライブカーソルを表示</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5953"/>
+        <location filename="../ui/main_window.py" line="6325"/>
         <source>Zoom &amp;In</source>
         <translation>ズームイン</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5954"/>
+        <location filename="../ui/main_window.py" line="6326"/>
         <source>Zoom &amp;Out</source>
         <translation>ズームアウト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5955"/>
+        <location filename="../ui/main_window.py" line="6327"/>
         <source>&amp;Fit to View</source>
         <translation>ビューに合わせる</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5956"/>
+        <location filename="../ui/main_window.py" line="6328"/>
         <source>Fit to &amp;Content</source>
         <translation>コンテンツに合わせる</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5957"/>
+        <location filename="../ui/main_window.py" line="6329"/>
         <source>Show &amp;Grid</source>
         <translation>グリッドを表示</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5958"/>
+        <location filename="../ui/main_window.py" line="6330"/>
         <source>&amp;Snap to Grid</source>
         <translation>グリッドにスナップ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5959"/>
+        <location filename="../ui/main_window.py" line="6331"/>
         <source>&amp;Anti-aliasing Off</source>
         <translation>アンチエイリアスをオフ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5960"/>
+        <location filename="../ui/main_window.py" line="6332"/>
         <source>&amp;Tiled Mode</source>
         <translation>タイルモード</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5961"/>
+        <location filename="../ui/main_window.py" line="6333"/>
         <source>Light</source>
         <translation>ライト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5962"/>
+        <location filename="../ui/main_window.py" line="6334"/>
         <source>Dark</source>
         <translation>ダーク</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5965"/>
+        <location filename="../ui/main_window.py" line="6337"/>
         <source>New Tileset from Image…</source>
         <translation>画像から新しいタイルセット…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5966"/>
+        <location filename="../ui/main_window.py" line="6338"/>
         <source>New Tilemap</source>
         <translation>新しいタイルマップ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5967"/>
+        <location filename="../ui/main_window.py" line="6339"/>
         <source>Import Tiled JSON…</source>
         <translation>Tiled JSON をインポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5968"/>
+        <location filename="../ui/main_window.py" line="6340"/>
         <source>Export Tiled JSON…</source>
         <translation>Tiled JSON をエクスポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5969"/>
+        <location filename="../ui/main_window.py" line="6341"/>
         <source>Stamp Tool</source>
         <translation>スタンプツール</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5970"/>
+        <location filename="../ui/main_window.py" line="6342"/>
         <source>Place the selected tile</source>
         <translation>選択したタイルを配置</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5971"/>
+        <location filename="../ui/main_window.py" line="6343"/>
         <source>Tile Eraser</source>
         <translation>タイル消しゴム</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5972"/>
+        <location filename="../ui/main_window.py" line="6344"/>
         <source>Clear the target cell</source>
         <translation>対象のセルを消去</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5973"/>
+        <location filename="../ui/main_window.py" line="6345"/>
         <source>Rectangle Fill</source>
         <translation>矩形塗りつぶし</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5975"/>
+        <location filename="../ui/main_window.py" line="6347"/>
         <source>Fill a dragged rectangle with the selected tile</source>
         <translation>ドラッグした矩形を選択したタイルで塗りつぶす</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5977"/>
+        <location filename="../ui/main_window.py" line="6349"/>
         <source>Flip Stamp Horizontal</source>
         <translation>スタンプを左右反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5978"/>
+        <location filename="../ui/main_window.py" line="6350"/>
         <source>Flip Stamp Vertical</source>
         <translation>スタンプを上下反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5979"/>
+        <location filename="../ui/main_window.py" line="6351"/>
         <source>Rotate Stamp 90° CW</source>
         <translation>スタンプを 90° 時計回りに回転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5983"/>
+        <location filename="../ui/main_window.py" line="6355"/>
         <source>Fille&amp;d Shapes</source>
         <translation>塗りつぶし図形</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5984"/>
+        <location filename="../ui/main_window.py" line="6356"/>
         <source>&amp;Pixel Perfect</source>
         <translation>ピクセルパーフェクト</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5985"/>
+        <location filename="../ui/main_window.py" line="6357"/>
         <source>Tolerance</source>
         <translation>許容値</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5986"/>
+        <location filename="../ui/main_window.py" line="6358"/>
         <source>Magic-wand tolerance</source>
         <translation>自動選択の許容値</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5988"/>
+        <location filename="../ui/main_window.py" line="6360"/>
         <source>Dither mode</source>
         <translation>ディザモード</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5989"/>
+        <location filename="../ui/main_window.py" line="6361"/>
         <source>Ordered (Bayer)</source>
         <translation>組織的ディザ (Bayer)</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5990"/>
+        <location filename="../ui/main_window.py" line="6362"/>
         <source>Floyd–Steinberg</source>
         <translation>Floyd–Steinberg</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5991"/>
+        <location filename="../ui/main_window.py" line="6363"/>
         <source>&amp;Extract from Image…</source>
         <translation>画像から抽出…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5992"/>
+        <location filename="../ui/main_window.py" line="6364"/>
         <source>Palette &amp;Swap…</source>
         <translation>パレットスワップ…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5994"/>
+        <location filename="../ui/main_window.py" line="6366"/>
         <source>Convert to Inde&amp;xed</source>
         <translation>インデックスカラーに変換</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5995"/>
+        <location filename="../ui/main_window.py" line="6367"/>
         <source>&amp;Convert to RGBA</source>
         <translation>RGBA に変換</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5997"/>
+        <location filename="../ui/main_window.py" line="6369"/>
         <source>Select &amp;All</source>
         <translation>すべて選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5998"/>
+        <location filename="../ui/main_window.py" line="6370"/>
         <source>&amp;Deselect</source>
         <translation>選択を解除</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="5999"/>
+        <location filename="../ui/main_window.py" line="6371"/>
         <source>&amp;Invert Selection</source>
         <translation>選択範囲を反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6000"/>
+        <location filename="../ui/main_window.py" line="6372"/>
         <source>&amp;Clear Selection</source>
         <translation>選択範囲を消去</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6002"/>
+        <location filename="../ui/main_window.py" line="6374"/>
         <source>Flip &amp;Horizontal</source>
         <translation>左右反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6003"/>
+        <location filename="../ui/main_window.py" line="6375"/>
         <source>Flip &amp;Vertical</source>
         <translation>上下反転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6004"/>
+        <location filename="../ui/main_window.py" line="6376"/>
         <source>Rotate 90° C&amp;W</source>
         <translation>90° 時計回りに回転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6005"/>
+        <location filename="../ui/main_window.py" line="6377"/>
         <source>Rotate 90° &amp;CCW</source>
         <translation>90° 反時計回りに回転</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6006"/>
+        <location filename="../ui/main_window.py" line="6378"/>
         <source>&amp;Scale…</source>
         <translation>拡大縮小…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6007"/>
+        <location filename="../ui/main_window.py" line="6379"/>
         <source>Canvas S&amp;ize…</source>
         <translation>キャンバスサイズ…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6008"/>
+        <location filename="../ui/main_window.py" line="6380"/>
         <source>&amp;Rotate (RotSprite)…</source>
         <translation>回転 (RotSprite)…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6010"/>
+        <location filename="../ui/main_window.py" line="6382"/>
         <source>Guides &amp;&amp; &amp;Rulers</source>
         <translation>ガイド &amp;&amp; 定規</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6011"/>
+        <location filename="../ui/main_window.py" line="6383"/>
         <source>&amp;Isometric Grid</source>
         <translation>アイソメトリックグリッド</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6012"/>
+        <location filename="../ui/main_window.py" line="6384"/>
         <source>&amp;Configure Isometric Grid…</source>
         <translation>アイソメトリックグリッドを設定…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6013"/>
+        <location filename="../ui/main_window.py" line="6385"/>
         <source>&amp;Perspective Grid</source>
         <translation>パースグリッド</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6014"/>
+        <location filename="../ui/main_window.py" line="6386"/>
         <source>Confi&amp;gure Perspective…</source>
         <translation>パースグリッドを設定…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6015"/>
+        <location filename="../ui/main_window.py" line="6387"/>
         <source>&amp;New View</source>
         <translation>新しいビュー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6016"/>
+        <location filename="../ui/main_window.py" line="6388"/>
         <source>Reference &amp;Board</source>
         <translation>リファレンスボード</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6018"/>
+        <location filename="../ui/main_window.py" line="6390"/>
         <source>&amp;File</source>
         <translation>ファイル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6019"/>
+        <location filename="../ui/main_window.py" line="6391"/>
         <source>&amp;Edit</source>
         <translation>編集</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6020"/>
+        <location filename="../ui/main_window.py" line="6392"/>
         <source>&amp;Select</source>
         <translation>選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6021"/>
+        <location filename="../ui/main_window.py" line="6393"/>
         <source>&amp;Image</source>
         <translation>画像</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6022"/>
+        <location filename="../ui/main_window.py" line="6394"/>
         <source>&amp;View</source>
         <translation>表示</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6023"/>
+        <location filename="../ui/main_window.py" line="6395"/>
         <source>Visual Ai&amp;ds</source>
         <translation>表示補助</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6024"/>
+        <location filename="../ui/main_window.py" line="6396"/>
         <source>&amp;Palette</source>
         <translation>パレット</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6025"/>
+        <location filename="../ui/main_window.py" line="6397"/>
         <source>Tile&amp;map</source>
         <translation>タイルマップ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6026"/>
+        <location filename="../ui/main_window.py" line="6398"/>
         <source>&amp;Automation</source>
         <translation>自動化</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6027"/>
+        <location filename="../ui/main_window.py" line="6399"/>
         <source>&amp;Cloud</source>
         <translation>クラウド</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6028"/>
+        <location filename="../ui/main_window.py" line="6400"/>
         <source>&amp;Library</source>
         <translation>ライブラリ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6030"/>
+        <location filename="../ui/main_window.py" line="6402"/>
         <source>&amp;Register Active Document…</source>
         <translation>アクティブなドキュメントを登録…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6032"/>
+        <location filename="../ui/main_window.py" line="6404"/>
         <source>Register &amp;Selection…</source>
         <translation>選択範囲を登録…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6033"/>
+        <location filename="../ui/main_window.py" line="6405"/>
         <source>&amp;Import Asset…</source>
         <translation>アセットをインポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6034"/>
+        <location filename="../ui/main_window.py" line="6406"/>
         <source>&amp;Export Asset…</source>
         <translation>アセットをエクスポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6035"/>
+        <location filename="../ui/main_window.py" line="6407"/>
         <source>Export Project &amp;Bundle…</source>
         <translation>プロジェクトバンドルをエクスポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6036"/>
+        <location filename="../ui/main_window.py" line="6408"/>
         <source>I&amp;mport Project Bundle…</source>
         <translation>プロジェクトバンドルをインポート…</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6037"/>
+        <location filename="../ui/main_window.py" line="6409"/>
         <source>&amp;Theme</source>
         <translation>テーマ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6038"/>
+        <location filename="../ui/main_window.py" line="6410"/>
         <source>La&amp;nguage</source>
         <translation>言語</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6039"/>
+        <location filename="../ui/main_window.py" line="6411"/>
         <source>&amp;Help</source>
         <translation>ヘルプ</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6040"/>
+        <location filename="../ui/main_window.py" line="6412"/>
         <source>&amp;User Guide</source>
         <translation>ユーザーガイド</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6041"/>
+        <location filename="../ui/main_window.py" line="6413"/>
         <source>&amp;About PixelArt Creator</source>
         <translation>PixelArt Creator について</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6046"/>
+        <location filename="../ui/main_window.py" line="6418"/>
         <source>Washi &amp;&amp; Kintsugi</source>
         <translation>Washi &amp;&amp; Kintsugi</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6047"/>
+        <location filename="../ui/main_window.py" line="6419"/>
         <source>Edo Night</source>
         <translation>Edo Night</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6048"/>
+        <location filename="../ui/main_window.py" line="6420"/>
         <source>Arcade Kikko</source>
         <translation>Arcade Kikko</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6054"/>
+        <location filename="../ui/main_window.py" line="6426"/>
         <source>&amp;Style</source>
         <translation>スタイル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6055"/>
+        <location filename="../ui/main_window.py" line="6427"/>
         <source>Choose the visual style</source>
         <translation>ビジュアルスタイルを選択</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6058"/>
+        <location filename="../ui/main_window.py" line="6430"/>
         <source>Use system &amp;font</source>
         <translation>システムフォントを使用</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6060"/>
+        <location filename="../ui/main_window.py" line="6432"/>
         <source>Use the operating system&apos;s interface font instead of Nifen Art</source>
         <translation>Nifen Art の代わりに、オペレーティングシステムのインターフェイスフォントを使用します</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6063"/>
+        <location filename="../ui/main_window.py" line="6435"/>
         <source>Pixel-perfect &amp;interface</source>
         <translation>ピクセルパーフェクトインターフェイス</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="6066"/>
+        <location filename="../ui/main_window.py" line="6438"/>
         <source>Scale the interface by whole numbers only (next launch)</source>
         <translation>インターフェイスを整数倍でのみ拡大縮小します (次回起動時)</translation>
     </message>
@@ -4492,33 +4588,33 @@
 <context>
     <name>Palette_Panel</name>
     <message>
-        <location filename="../ui/main_window.py" line="565"/>
+        <location filename="../ui/main_window.py" line="685"/>
         <source>Colour palette</source>
         <extracomment>Stable cloud recovery-slot key for the working document when no named cloud project is active (presentation-only identifier, not a domain tuning value). A sensible starter palette for a new document (usability, not a spec value). Swatch icon edge, px (presentation-only sizing, not a domain tuning value). Filename of the app-level Favourites store under AppConfigLocation (ADR-0004). Longest edge of a RotSprite preview thumbnail, px (presentation-only sizing, not a domain tuning value — cf. _SWATCH_PX). Tool ids whose stroke WRITES the active colour to the buffer: the value written is ``ctx.paint_value()`` / ``ctx.active_color`` itself, not merely a live-preview tint. These five run under REQ-P3-UI-006 leg (2) from a completed colour-hub pick; the other six tool ids (eraser, the three selection tools, picker, dither) hide the hub&apos;s wheel/value/numeric/harmony pick surface (``set_pick_surface_visible``) and never run from a hub pick, even a Favourites activation (SC-U006-13). Tool identifiers, not numeric tuning values, so this stays a set of the tools&apos; own ``tool_id`` class attributes rather than a `constants.py` entry. FIX 3 (2026-08-24 field defect, RC-1 follow-up). Every right-hand &quot;workflow&quot; panel is tabified into ONE dock group (``_add_workflow_dock``), and a Qt tab group&apos;s minimum width is the MAXIMUM over its members&apos; own content-derived ``minimumSizeHint()`` — verified up to 766 px for one panel (probe-runtime-canvas-20260824.py). That floor overrides FIX 1&apos;s ``CANVAS_PANE_WIDTH_RATIO`` split regardless of window width, so no per-panel edit can fix it: the override has to happen once, here, at the single place every workflow dock is created. Overriding ``QWidget.setMinimumWidth()`` on the panel (verified empirically to lower ``QDockWidget.minimumSizeHint()`` even though the panel&apos;s own ``minimumSizeHint()`` is unchanged and content can clip below it — Qt&apos;s dock layout consults the explicit minimum, not the generic ``QLayoutItem.minimumSize()`` ``expandedTo`` rule) is presentation sizing, not a domain tuning value, so it stays local exactly like _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above — see the FIX-3 report note requesting this be promoted to logic/constants.py (a logic-layer surface) as e.g. ``WORKFLOW_DOCK_MIN_WIDTH_PX`` rather than reached into from here. Object names Qt gives a dock&apos;s two title-bar buttons. Qt builds their accessible names and descriptions from its own catalogue and does not keep them current across a language switch, so ``Main_Window`` reads the active texts from a fresh dock and sets them on every dock it holds. FIX 3 (2026-08-24 field defect). Bound on ``Main_Window._settle_width()``&apos;s event-flush loop (presentation-only startup timing, not a domain tuning value — cf. _SWATCH_PX / _PREVIEW_MAX_EDGE_PX above). Observed settling in 2 passes on the probe&apos;s offscreen run; this leaves generous headroom without risking an unbounded/hanging wait on a layout that never settles. FIX 1 (2026-08-24 field defect, RC-1 follow-up on the earlier FIX 1). The window was never given an explicit default size; Qt sized it to its layout hint, which on a real desktop happened to land the canvas at only ~10% of the window even after the FIX 1/FIX 3 dock-splitting work above, because that split is a RATIO of whatever width the window already has -- a window with no deliberate width defeats a width RATIO. Fraction of the primary screen&apos;s *available* geometry (excludes taskbars/docks) the window claims on first launch, absent any saved geometry restore (presentation-only startup sizing, not a domain tuning value -- cf. _WORKFLOW_DOCK_MIN_WIDTH_PX / _SWATCH_PX above). Report note: a candidate for promotion to logic/constants.py as e.g. DEFAULT_LAUNCH_SIZE_RATIO, exactly like that floor&apos;s own promotion note -- left local here on the same precedent.</extracomment>
         <translation>カラーパレット</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="566"/>
+        <location filename="../ui/main_window.py" line="686"/>
         <source>Palette panel</source>
         <translation>パレットパネル</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="567"/>
+        <location filename="../ui/main_window.py" line="687"/>
         <source>Colour mode</source>
         <translation>カラーモード</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="572"/>
+        <location filename="../ui/main_window.py" line="692"/>
         <source>Mode: Indexed</source>
         <translation>モード: インデックスカラー</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="574"/>
+        <location filename="../ui/main_window.py" line="694"/>
         <source>Mode: RGBA</source>
         <translation>モード: RGBA</translation>
     </message>
     <message>
-        <location filename="../ui/main_window.py" line="576"/>
+        <location filename="../ui/main_window.py" line="696"/>
         <source>Mode: —</source>
         <translation>モード: —</translation>
     </message>
@@ -5249,10 +5345,9 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>Reference_Board</name>
     <message>
-        <location filename="../ui/reference_board.py" line="320"/>
         <source>Reference board full</source>
         <extracomment>Emitted with the picked RGBA tuple when a plain wheel notch travels the shared Favourites cursor (REQ-IS-UI-008, D-16). The board never touches the document/buffers/undo stack (REQ-P9-UI-010); this only sets the app-wide active colour/palette state, same as every other surface. The persisted Favourites model bound via :meth:`set_favourites_model` (D-16); ``None`` until the shell binds one.</extracomment>
-        <translation>リファレンスボードがいっぱいです</translation>
+        <translation type="vanished">リファレンスボードがいっぱいです</translation>
     </message>
     <message numerus="yes">
         <location filename="../ui/reference_board.py" line="322"/>
@@ -5262,9 +5357,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         </translation>
     </message>
     <message>
-        <location filename="../ui/reference_board.py" line="332"/>
         <source>Cannot load image</source>
-        <translation>画像を読み込めません</translation>
+        <translation type="vanished">画像を読み込めません</translation>
     </message>
     <message>
         <location filename="../ui/reference_board.py" line="333"/>
@@ -5283,9 +5377,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>リファレンスボード (*.pixboard)</translation>
     </message>
     <message>
-        <location filename="../ui/reference_board.py" line="415"/>
         <source>Save failed</source>
-        <translation>保存に失敗しました</translation>
+        <translation type="vanished">保存に失敗しました</translation>
     </message>
     <message>
         <location filename="../ui/reference_board.py" line="424"/>
@@ -5293,8 +5386,28 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>リファレンスボードを開く</translation>
     </message>
     <message>
-        <location filename="../ui/reference_board.py" line="436"/>
         <source>Open failed</source>
+        <translation type="vanished">開くことに失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/reference_board.py" line="320"/>
+        <source>Reference Board Full</source>
+        <extracomment>Emitted with the picked RGBA tuple when a plain wheel notch travels the shared Favourites cursor (REQ-IS-UI-008, D-16). The board never touches the document/buffers/undo stack (REQ-P9-UI-010); this only sets the app-wide active colour/palette state, same as every other surface. The persisted Favourites model bound via :meth:`set_favourites_model` (D-16); ``None`` until the shell binds one.</extracomment>
+        <translation>リファレンスボードがいっぱいです</translation>
+    </message>
+    <message>
+        <location filename="../ui/reference_board.py" line="332"/>
+        <source>Cannot Load Image</source>
+        <translation>画像を読み込めません</translation>
+    </message>
+    <message>
+        <location filename="../ui/reference_board.py" line="415"/>
+        <source>Save Failed</source>
+        <translation>保存に失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/reference_board.py" line="436"/>
+        <source>Open Failed</source>
         <translation>開くことに失敗しました</translation>
     </message>
     <message>
@@ -6133,9 +6246,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         </translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="493"/>
         <source>Recording stopped</source>
-        <translation>記録を停止しました</translation>
+        <translation type="vanished">記録を停止しました</translation>
     </message>
     <message>
         <location filename="../ui/timelapse_controls.py" line="495"/>
@@ -6143,9 +6255,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>最大フレーム数に達したため、記録を停止しました。記録済みのフレームは保持されています。この記録を保存するか、リセットして新しい記録を開始してください。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="567"/>
         <source>Different document</source>
-        <translation>別のドキュメント</translation>
+        <translation type="vanished">別のドキュメント</translation>
     </message>
     <message>
         <location filename="../ui/timelapse_controls.py" line="569"/>
@@ -6164,11 +6275,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>タイムラプス (*.pixtimelapse)</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="597"/>
-        <location filename="../ui/timelapse_controls.py" line="615"/>
-        <location filename="../ui/timelapse_controls.py" line="632"/>
         <source>Save failed</source>
-        <translation>保存に失敗しました</translation>
+        <translation type="vanished">保存に失敗しました</translation>
     </message>
     <message>
         <location filename="../ui/timelapse_controls.py" line="599"/>
@@ -6191,9 +6299,8 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>タイムラプスを開く</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="717"/>
         <source>Open failed</source>
-        <translation>開くのに失敗しました</translation>
+        <translation type="vanished">開くのに失敗しました</translation>
     </message>
     <message>
         <location filename="../ui/timelapse_controls.py" line="719"/>
@@ -6246,13 +6353,43 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
         <translation>この記録は再生できません。</translation>
     </message>
     <message>
-        <location filename="../ui/timelapse_controls.py" line="869"/>
         <source>Cannot play</source>
+        <translation type="vanished">再生できません</translation>
+    </message>
+    <message>
+        <source>Playback failed</source>
+        <translation type="vanished">再生に失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/timelapse_controls.py" line="493"/>
+        <source>Recording Stopped</source>
+        <translation>記録を停止しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/timelapse_controls.py" line="567"/>
+        <source>Different Document</source>
+        <translation>別のドキュメント</translation>
+    </message>
+    <message>
+        <location filename="../ui/timelapse_controls.py" line="597"/>
+        <location filename="../ui/timelapse_controls.py" line="615"/>
+        <location filename="../ui/timelapse_controls.py" line="632"/>
+        <source>Save Failed</source>
+        <translation>保存に失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/timelapse_controls.py" line="717"/>
+        <source>Open Failed</source>
+        <translation>開くことに失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/timelapse_controls.py" line="869"/>
+        <source>Cannot Play</source>
         <translation>再生できません</translation>
     </message>
     <message>
         <location filename="../ui/timelapse_controls.py" line="877"/>
-        <source>Playback failed</source>
+        <source>Playback Failed</source>
         <translation>再生に失敗しました</translation>
     </message>
     <message>
@@ -6363,63 +6500,63 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>Timeline_Grid_View</name>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="553"/>
+        <location filename="../ui/timeline_grid_view.py" line="555"/>
         <source>Toggle Cel Visibility</source>
         <extracomment>Emitted with the frame index a selection (of any kind) settled on (REQ-P5-UI-023). Pushes no command. Emitted with the ``layer_id`` a cell/row-header selection settled on (REQ-P5-UI-023). Pushes no command. Emitted with the frame index the cursor is scrubbing over during a body drag away from any occupied cell (REQ-P5-UI-025). Pushes no command. Emitted when a Ctrl+right-click removal was refused because the target document has only one frame left (D-22). ``Document._ensure_frame_removable`` is the single, unconditional owner of that invariant; this view asks the bound document itself (``len(document.frames)``) rather than keeping a second, independently-maintained notion of &quot;removable&quot; — so the two can never drift apart. Pushes no command; the gesture stays inert.</extracomment>
         <translation>セルの表示を切り替え</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="589"/>
+        <location filename="../ui/timeline_grid_view.py" line="591"/>
         <source>Create Cel Here</source>
         <translation>ここにセルを作成</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="591"/>
+        <location filename="../ui/timeline_grid_view.py" line="593"/>
         <source>Create a new drawing on this track in this frame</source>
         <translation>このフレームのこのトラックに新しい描画を作成</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="609"/>
+        <location filename="../ui/timeline_grid_view.py" line="611"/>
         <source>Create Cel</source>
         <translation>セルを作成</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="642"/>
+        <location filename="../ui/timeline_grid_view.py" line="644"/>
         <source>Remove Frame</source>
         <translation>フレームを削除</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="666"/>
+        <location filename="../ui/timeline_grid_view.py" line="668"/>
         <source>Reorder Frame</source>
         <translation>フレームを並べ替え</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="816"/>
+        <location filename="../ui/timeline_grid_view.py" line="831"/>
         <source>Copy Cel</source>
         <translation>セルをコピー</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="824"/>
+        <location filename="../ui/timeline_grid_view.py" line="831"/>
         <source>Move Cel</source>
         <translation>セルを移動</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="851"/>
+        <location filename="../ui/timeline_grid_view.py" line="854"/>
         <source>Timeline grid</source>
         <translation>タイムライングリッド</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="854"/>
+        <location filename="../ui/timeline_grid_view.py" line="857"/>
         <source>Frames as columns, layer tracks as rows; drag a header to reorder, drag a drawing to move it (hold Ctrl to copy), or open the context menu on an empty cell to create a cel there</source>
         <translation>フレームを列、レイヤートラックを行として表示 (ヘッダーのドラッグで並べ替え、描画のドラッグで移動、Ctrl キーを押したままドラッグでコピー、空のセルのコンテキストメニューでセルを作成)</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="859"/>
+        <location filename="../ui/timeline_grid_view.py" line="862"/>
         <source>Frame headers</source>
         <translation>フレームヘッダー</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="860"/>
+        <location filename="../ui/timeline_grid_view.py" line="863"/>
         <source>Layer track headers</source>
         <translation>レイヤートラックヘッダー</translation>
     </message>
@@ -6776,94 +6913,94 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>_Node_Row</name>
     <message>
-        <location filename="../ui/layer_panel.py" line="180"/>
+        <location filename="../ui/layer_panel.py" line="182"/>
         <source>Ref</source>
         <extracomment>A node address in the frame tree — the logic index path used by the document layer ops (top-level index, then indices descending through nested groups). A fully-shown mask (opaque alpha everywhere ⇒ no modulation, LOGIC-012).</extracomment>
         <translation>リファレンス</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="182"/>
+        <location filename="../ui/layer_panel.py" line="184"/>
         <source>Mask</source>
         <translation>マスク</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="184"/>
+        <location filename="../ui/layer_panel.py" line="186"/>
         <source>Smart</source>
         <translation>スマート</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="196"/>
+        <location filename="../ui/layer_panel.py" line="198"/>
         <source>Toggle Visibility</source>
         <translation>表示を切り替え</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="205"/>
+        <location filename="../ui/layer_panel.py" line="207"/>
         <source>Toggle Lock</source>
         <translation>ロックを切り替え</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="217"/>
+        <location filename="../ui/layer_panel.py" line="219"/>
         <source>Set Blend Mode</source>
         <translation>ブレンドモードを設定</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="251"/>
+        <location filename="../ui/layer_panel.py" line="253"/>
         <source>Set Opacity</source>
         <translation>不透明度を設定</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="257"/>
+        <location filename="../ui/layer_panel.py" line="259"/>
         <source>V</source>
         <translation>V</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="258"/>
+        <location filename="../ui/layer_panel.py" line="260"/>
         <source>Toggle layer visibility</source>
         <translation>レイヤーの表示を切り替え</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="259"/>
+        <location filename="../ui/layer_panel.py" line="261"/>
         <source>Visibility</source>
         <translation>表示</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="260"/>
+        <location filename="../ui/layer_panel.py" line="262"/>
         <source>L</source>
         <translation>L</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="261"/>
+        <location filename="../ui/layer_panel.py" line="263"/>
         <source>Lock layer against painting</source>
         <translation>描画できないようにレイヤーをロック</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="262"/>
+        <location filename="../ui/layer_panel.py" line="264"/>
         <source>Lock</source>
         <translation>ロック</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="263"/>
+        <location filename="../ui/layer_panel.py" line="265"/>
         <source>Layer name</source>
         <translation>レイヤー名</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="264"/>
+        <location filename="../ui/layer_panel.py" line="266"/>
         <source>Layer flags</source>
         <translation>レイヤーのフラグ</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="265"/>
+        <location filename="../ui/layer_panel.py" line="267"/>
         <source>Layer opacity</source>
         <translation>レイヤーの不透明度</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="266"/>
+        <location filename="../ui/layer_panel.py" line="268"/>
         <source>Opacity</source>
         <translation>不透明度</translation>
     </message>
     <message>
-        <location filename="../ui/layer_panel.py" line="267"/>
-        <location filename="../ui/layer_panel.py" line="268"/>
+        <location filename="../ui/layer_panel.py" line="269"/>
+        <location filename="../ui/layer_panel.py" line="270"/>
         <source>Blend mode</source>
         <translation>ブレンドモード</translation>
     </message>
@@ -6938,57 +7075,57 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>_Track_Table_Model</name>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="239"/>
+        <location filename="../ui/timeline_grid_view.py" line="241"/>
         <source>Frame %1</source>
         <extracomment>Longest edge (px) of a cached per-cell thumbnail. Mirrors ``timeline_panel._THUMBNAIL_EDGE`` exactly (visual consistency between the two cell surfaces the toggle swaps between); a presentation-only sizing literal, not a domain tuning value (Article II does not reach it, like its strip twin). Custom data roles carried on every cell, alongside the standard Qt roles.</extracomment>
         <translation>フレーム %1</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="256"/>
+        <location filename="../ui/timeline_grid_view.py" line="258"/>
         <source>%1, %2</source>
         <translation>%1、%2</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="261"/>
+        <location filename="../ui/timeline_grid_view.py" line="263"/>
         <source>%1, %2 — empty</source>
         <translation>%1、%2 — 空</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="268"/>
+        <location filename="../ui/timeline_grid_view.py" line="270"/>
         <source>%1, track %2</source>
         <translation>%1、トラック %2</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="273"/>
+        <location filename="../ui/timeline_grid_view.py" line="275"/>
         <source>%1, track %2, empty</source>
         <translation>%1、トラック %2、空</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="278"/>
+        <location filename="../ui/timeline_grid_view.py" line="280"/>
         <source>Occupied cell</source>
         <translation>描画のあるセル</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="278"/>
+        <location filename="../ui/timeline_grid_view.py" line="280"/>
         <source>Empty cell</source>
         <translation>空のセル</translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="326"/>
+        <location filename="../ui/timeline_grid_view.py" line="328"/>
         <source>%1
 %2 ms</source>
         <translation>%1
 %2 ms</translation>
     </message>
     <message numerus="yes">
-        <location filename="../ui/timeline_grid_view.py" line="331"/>
+        <location filename="../ui/timeline_grid_view.py" line="333"/>
         <source>Frame %1, %n milliseconds</source>
         <translation>
             <numerusform>フレーム %1、%n ミリ秒</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../ui/timeline_grid_view.py" line="341"/>
+        <location filename="../ui/timeline_grid_view.py" line="343"/>
         <source>Track %1</source>
         <translation>トラック %1</translation>
     </message>
@@ -7044,33 +7181,41 @@ Plugins are not isolated from your computer. Only enable plugins you trust. Thes
 <context>
     <name>tilemap_io</name>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="39"/>
+        <location filename="../ui/tilemap_io_actions.py" line="44"/>
         <source>Export Tiled Map</source>
         <extracomment>Tiled JSON file filter (format identifier, not a translated string).</extracomment>
         <translation>Tiled マップをエクスポート</translation>
     </message>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="50"/>
         <source>Export failed</source>
+        <translation type="vanished">エクスポートに失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/tilemap_io_actions.py" line="55"/>
+        <source>Export Failed</source>
         <translation>エクスポートに失敗しました</translation>
     </message>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="52"/>
+        <location filename="../ui/tilemap_io_actions.py" line="57"/>
         <source>Could not export the map: %1</source>
         <translation>マップをエクスポートできませんでした: %1</translation>
     </message>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="74"/>
+        <location filename="../ui/tilemap_io_actions.py" line="80"/>
         <source>Import Tiled Map</source>
         <translation>Tiled マップをインポート</translation>
     </message>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="85"/>
-        <source>Import failed</source>
+        <location filename="../ui/tilemap_io_actions.py" line="96"/>
+        <source>Import Failed</source>
         <translation>インポートに失敗しました</translation>
     </message>
     <message>
-        <location filename="../ui/tilemap_io_actions.py" line="87"/>
+        <source>Import failed</source>
+        <translation type="vanished">インポートに失敗しました</translation>
+    </message>
+    <message>
+        <location filename="../ui/tilemap_io_actions.py" line="98"/>
         <source>Could not import the map: %1</source>
         <translation>マップをインポートできませんでした: %1</translation>
     </message>

@@ -63,6 +63,7 @@ from pixelart_creator.logic.tileset import Tileset
 __all__ = [
     "DEFAULT_FRAME_DURATION_MS",
     "DocumentError",
+    "FrameLastLeafError",
     "Layer",
     "LayerGroup",
     "LayerNode",
@@ -74,6 +75,7 @@ __all__ = [
     "Tileset",
     "Tilemap",
     "iter_layers",
+    "iter_masked_nodes",
 ]
 
 #: Address of a node in a frame tree: a top-level index, or a path of indices
@@ -84,6 +86,10 @@ LayerRef = Union[int, Sequence[int]]
 
 class DocumentError(ValueError):
     """Raised on an invalid document structure or operation."""
+
+
+class FrameLastLeafError(DocumentError):
+    """Raised when an edit would leave a frame with no layer that is not a group."""
 
 
 class _TracedCommand(FunctionCommand):
@@ -283,7 +289,12 @@ class LayerGroup:
         #: NEVER serialised — ``data/project_io.py`` lists persisted fields
         #: explicitly and does not touch it; a fresh/loaded group starts
         #: uncached. Invalidated up the ancestor chain on any mutating op.
-        self._composite_cache: Optional[Tuple[Tuple[int, int, int, int], Any]] = None
+        #: A stored picture without a rectangle, ``(None, ndarray)``, is old:
+        #: it matches no region and is held until the next composite of the
+        #: group replaces it (``Document.mark_caches_stale``).
+        self._composite_cache: Optional[
+            Tuple[Optional[Tuple[int, int, int, int]], Any]
+        ] = None
 
     @property
     def opacity(self) -> float:
@@ -331,6 +342,22 @@ def iter_layers(nodes: Sequence["LayerNode"]) -> "List[Layer]":
 _iter_layers = iter_layers
 
 
+def iter_masked_nodes(nodes: Sequence["LayerNode"]) -> "List[LayerNode]":
+    """Depth-first list of every node under ``nodes`` that carries a mask.
+
+    Covers :class:`Layer` leaves and :class:`LayerGroup` nodes at every depth;
+    a group comes before the nodes inside it. Every whole-document geometry
+    change must apply to each returned node's ``mask``.
+    """
+    out: List[LayerNode] = []
+    for node in nodes:
+        if node.mask is not None:
+            out.append(node)
+        if isinstance(node, LayerGroup):
+            out.extend(iter_masked_nodes(node.children))
+    return out
+
+
 def _group_depth(node: "LayerNode") -> int:
     """Nesting depth of ``node``: ``0`` for a leaf, ``1 + max child depth``."""
     if isinstance(node, LayerGroup):
@@ -376,6 +403,21 @@ def _invalidate_all_caches(nodes: Sequence["LayerNode"]) -> None:
         if isinstance(node, LayerGroup):
             node._composite_cache = None
             _invalidate_all_caches(node.children)
+
+
+def _mark_stale(group: "LayerGroup") -> None:
+    """Take the rectangle from a group's stored picture and keep the array."""
+    cache = group._composite_cache
+    if cache is not None:
+        group._composite_cache = (None, cache[1])
+
+
+def _mark_all_stale(nodes: Sequence["LayerNode"]) -> None:
+    """Mark every group cache in a subtree as old."""
+    for node in nodes:
+        if isinstance(node, LayerGroup):
+            _mark_stale(node)
+            _mark_all_stale(node.children)
 
 
 class Frame:
@@ -534,17 +576,25 @@ class Document:
             raise DocumentError(f"frame index {frame_index} out of range")
         return self.frames[frame_index]
 
-    def _ensure_layer_removable(self, frame: Frame) -> None:
-        """Raise unless ``frame`` has more than one top-level layer.
+    def _ensure_layer_removable(self, frame: Frame, node: "LayerNode") -> None:
+        """Raise unless ``frame`` keeps a layer that is not a group without ``node``.
 
-        The single owner of the "never remove a frame's last layer" invariant
-        (CF-89 / D-25): both the raw mutator (:meth:`remove_layer`) and the
-        reversible factory (:meth:`make_remove_layer_command`) call this one
-        check, so a change to the rule cannot go caught by only one of their
-        test suites.
+        Counts the :class:`Layer` leaves at every depth; a group, empty or not,
+        counts only for the leaves it holds. The single owner of the "never
+        remove a frame's last layer" invariant (CF-89 / D-25): the raw mutator
+        (:meth:`remove_layer`), the reversible factory
+        (:meth:`make_remove_layer_command`) and the cel move
+        (:meth:`make_move_cel_command`) call this one check.
+
+        Args:
+            frame: The frame the edit takes ``node`` out of.
+            node: The layer or group leaving the frame, at any depth.
+
+        Raises:
+            FrameLastLeafError: If no leaf would remain in ``frame``.
         """
-        if len(frame.layers) <= 1:
-            raise DocumentError("cannot remove the last layer of a frame")
+        if len(iter_layers(frame.layers)) <= len(iter_layers([node])):
+            raise FrameLastLeafError("cannot remove the last layer of a frame")
 
     def _ensure_frame_removable(self) -> None:
         """Raise unless the document has more than one frame.
@@ -566,11 +616,17 @@ class Document:
         return layer
 
     def remove_layer(self, layer_index: int, *, frame_index: int = 0) -> "LayerNode":
-        """Remove and return a top-level node; refuses to remove the last one."""
+        """Remove and return a top-level node.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``layer_index`` is out of range.
+            FrameLastLeafError: If the frame would keep no layer that is not a
+                group.
+        """
         frame = self._check_frame(frame_index)
-        self._ensure_layer_removable(frame)
         if not 0 <= layer_index < len(frame.layers):
             raise DocumentError(f"layer index {layer_index} out of range")
+        self._ensure_layer_removable(frame, frame.layers[layer_index])
         return frame.layers.pop(layer_index)
 
     def move_layer(
@@ -1007,16 +1063,21 @@ class Document:
     def resize_canvas(
         self, new_width: int, new_height: int, *, offset_x: int = 0, offset_y: int = 0
     ) -> None:
-        """Resize every layer buffer in every frame (non-destructive crop/pad)."""
+        """Resize every layer buffer and every mask in every frame.
+
+        A non-destructive crop/pad. Group masks at every depth get the same
+        anchor and fill as layer masks.
+        """
         for frame in self.frames:
             for layer in _iter_layers(frame.layers):
                 layer.buffer = layer.buffer.resize(
                     new_width, new_height, offset_x=offset_x, offset_y=offset_y
                 )
-                if layer.mask is not None:
-                    layer.mask = layer.mask.resize(
-                        new_width, new_height, offset_x=offset_x, offset_y=offset_y
-                    )
+            for node in iter_masked_nodes(frame.layers):
+                assert node.mask is not None
+                node.mask = node.mask.resize(
+                    new_width, new_height, offset_x=offset_x, offset_y=offset_y
+                )
             _invalidate_all_caches(frame.layers)
         self.width = new_width
         self.height = new_height
@@ -1135,6 +1196,40 @@ class Document:
         _clear_caches(self._chain_for_container(frame, container))
         if isinstance(node, LayerGroup):
             node._composite_cache = None
+
+    def mark_caches_stale(
+        self, ref: Optional[LayerRef] = None, *, frame_index: int = 0
+    ) -> None:
+        """Mark cached group composites old without freeing them.
+
+        Reaches the same groups as :meth:`invalidate_caches`, but each stored
+        picture keeps its array and loses its rectangle, so no composite can
+        match it; the next composite of the group replaces it. With a ``ref``
+        only the path to it is walked. ``ref=None`` marks every group cache in
+        the frame.
+
+        Use this method on paths that must stay within the frame budget, where
+        freeing large arrays costs too much; use :meth:`invalidate_caches`
+        elsewhere.
+
+        Args:
+            ref: A node as a top-level index or a path of indices, or ``None``.
+            frame_index: The frame that holds the node.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``ref`` addresses nothing.
+        """
+        frame = self._check_frame(frame_index)
+        if ref is None:
+            _mark_all_stale(frame.layers)
+            return
+        self._resolve(frame, ref)
+        nodes = frame.layers
+        for index in [ref] if isinstance(ref, int) else ref:
+            node = nodes[index]
+            if isinstance(node, LayerGroup):
+                _mark_stale(node)
+                nodes = node.children
 
     # -- reversible attribute ops (return a history.Command) --------------
 
@@ -1344,13 +1439,16 @@ class Document:
     ) -> Command:
         """Build a command removing a node, restorable at its exact position.
 
-        Implements LOGIC-009; refuses to remove the last remaining top-level
-        node.
+        Implements LOGIC-009 for a layer or a group at any depth.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``ref`` is invalid.
+            FrameLastLeafError: If the frame would keep no layer that is not a
+                group.
         """
         frame = self._check_frame(frame_index)
         container, index, node = self._resolve(frame, ref)
-        if container is frame.layers:
-            self._ensure_layer_removable(frame)
+        self._ensure_layer_removable(frame, node)
 
         def _do() -> None:
             _remove_by_identity(container, node)
@@ -1553,14 +1651,14 @@ class Document:
         Raises:
             DocumentError: If either frame index is out of range, the source
                 cell is empty, either endpoint node is a
-                :class:`LayerGroup` (a cel is a leaf drawing), the move would
-                leave the source frame with no top-level node at all (the
-                shipped "never remove a frame's last layer" invariant,
-                CF-89/D-25, applies to this removal exactly as it does to
-                ``make_remove_layer_command``), the drop is onto the cel's
-                own cell (refused totally, a no-op the caller must not
-                push), or an empty destination would exceed
+                :class:`LayerGroup` (a cel is a leaf drawing), the drop is
+                onto the cel's own cell (refused totally, a no-op the caller
+                must not push), or an empty destination would exceed
                 ``MAX_LAYERS_PER_FRAME``.
+            FrameLastLeafError: If the move would leave the source frame with
+                no layer that is not a group (the CF-89/D-25 invariant applies
+                to this removal exactly as it does to
+                ``make_remove_layer_command``).
         """
         if source_frame_index == dest_frame_index and source_track_id == dest_track_id:
             raise DocumentError("cannot move a cel onto its own cell")
@@ -1574,8 +1672,9 @@ class Document:
         src_container, src_index, node = found
         if isinstance(node, LayerGroup):
             raise DocumentError("cel move operates on a leaf drawing, not a group")
-        if src_container is src_frame.layers:
-            self._ensure_layer_removable(src_frame)
+        # A move within one frame takes no layer out of it.
+        if src_frame is not dst_frame:
+            self._ensure_layer_removable(src_frame, node)
 
         dst_found = _find_by_track_id(dst_frame.layers, dest_track_id)
         prior: Optional["LayerNode"]
