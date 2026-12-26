@@ -7,23 +7,38 @@ added ~162 UI tests, reshuffling the xdist test-to-worker distribution so the
 automation test landed next to the Phase-9 visual-aids tests.
 
 Root cause (see ``conftest._PHASE9_DISPOSABLE``): a Phase-9 top-level widget
-(``Timelapse_Controls`` binds a **parent-less** test ``QUndoStack`` via
-``bind_undo_stack`` → ``stack.indexChanged.connect``; the preview / document /
-reference-board views hold a ``QGraphicsView`` on the shared scene) is
+(the preview / document / reference-board views hold a ``QGraphicsView`` on the
+shared scene; ``Timelapse_Controls`` binds a test ``QUndoStack``) is
 ``qtbot.addWidget``-registered. Headless there is no running event loop, so
 qtbot's teardown ``deleteLater`` never fires and the widget survives the test with
-that connection live. The orphan ``QUndoStack`` is then GC-deleted (parent-less,
-no other ref) while the widget's C++ object is still alive → a dangling
-connection; the NEXT test's event loop (an automation ``waitSignal``) flushes
-every accumulated ``DeferredDelete`` at once and dereferences the freed sender →
-the PySide6 cross-thread/GC-of-Qt-C++ native segfault.
+what it holds still live. At the time of CI run 28702019804, ``Timelapse_Controls``
+connected a bound method of itself to the **parent-less** stack's ``indexChanged``;
+the orphan ``QUndoStack`` was then GC-deleted (no other ref) while the widget's C++
+object was still alive -> a dangling connection; the NEXT test's event loop (an
+automation ``waitSignal``) flushed every accumulated ``DeferredDelete`` at once and
+dereferenced the freed sender -> the PySide6 cross-thread/GC-of-Qt-C++ native
+segfault.
 
-The fix (owned in ``testing/suites/ui/conftest.py``) tracks these Phase-9 widgets in the
-``_LIVE_UI_INSTANCES`` registry and ``shiboken6.delete``-s them SYNCHRONOUSLY,
-before the per-test ``gc.collect``, so the connection is torn down cleanly and the
-orphan QObject is collected with no live receiver. These tests pin BOTH halves:
-the registry covers every Phase-9 disposable class, and an automation run staged
-immediately after a Phase-9 leak (the exact CI crash site) stays stable.
+The disposal contract (owned in ``testing/suites/ui/conftest.py``): every class in
+``_PHASE9_DISPOSABLE`` is tracked in the ``_LIVE_UI_INSTANCES`` registry and
+``shiboken6.delete``-d SYNCHRONOUSLY, before the per-test ``gc.collect``, so what
+the widget holds is torn down cleanly and nothing accumulates across the suite.
+These tests pin BOTH halves: the registry covers every Phase-9 disposable class,
+and an automation run staged immediately after a Phase-9 leak (the exact CI crash
+site) stays stable.
+
+The ``Timelapse_Controls`` entry stays after the hardening of ``bind_undo_stack``, for the
+contract above and no longer as the guard against that one connection: the widget
+now connects a plain function holding only a weak reference to itself, never a
+bound method of itself, to a stack it does not own; because a plain function is not
+disconnected when the widget's C++ object is deleted (the drain deletes it), that
+function forwards only while the widget is alive and ``shiboken6.isValid``. That
+is pinned elsewhere --
+``test_undo_stack_teardown_hazard.py`` (a child process drops the stack and then the
+widget and must exit 0) and ``test_undo_stack_signal_ownership.py`` (no ``ui/``
+module connects a bound method of itself to a stack it does not own). The tests that
+bind a parent-less stack, here and in ``test_timelapse_controls.py`` and
+``test_aids_edges.py``, therefore do no unbinding of their own before they end.
 """
 
 from __future__ import annotations

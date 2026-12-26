@@ -48,6 +48,7 @@ from pixelart_creator.logic.blend import BlendMode
 from pixelart_creator.logic.document import (
     Document,
     DocumentError,
+    FrameLastLeafError,
     Layer,
     LayerGroup,
     LayerNode,
@@ -55,6 +56,7 @@ from pixelart_creator.logic.document import (
 from pixelart_creator.logic.history import Command
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.ui.commands import LayerCommand
+from pixelart_creator.ui.integrity_notices import show_last_leaf_refused
 
 #: A node address in the frame tree — the logic index path used by the document
 #: layer ops (top-level index, then indices descending through nested groups).
@@ -303,8 +305,9 @@ class Layer_Panel(QWidget):
 
     #: Emitted with the selected node (``Layer`` / ``LayerGroup`` / ``None``).
     activeNodeChanged = Signal(object)
-    #: Emitted when the "edit mask" toggle flips (route paint to the mask buffer).
-    maskEditToggled = Signal(bool)
+    #: Emitted ``(enabled, node)`` when the mask-edit target changes: the toggle
+    #: flips or another node is selected (route paint to that node's mask).
+    maskEditToggled = Signal(bool, object)
     #: Emitted when a mask attach/remove/edit is refused because the target
     #: node is locked (D-05); the shell surfaces a "layer is locked" notice.
     lockedLayerEditRejected = Signal()
@@ -584,8 +587,11 @@ class Layer_Panel(QWidget):
     def _on_selection_changed(self) -> None:
         if self._updating:
             return
-        self.activeNodeChanged.emit(self._selected_node())
+        node = self._selected_node()
+        self.activeNodeChanged.emit(node)
         self._update_actions()
+        # The paint target follows the selection, group rows included.
+        self.maskEditToggled.emit(self._mask_edit_action.isChecked(), node)
 
     # -- command plumbing (one LayerCommand per op) -----------------------
 
@@ -662,8 +668,11 @@ class Layer_Panel(QWidget):
             cmd = doc.make_remove_layer_command(
                 list(path), frame_index=self._frame_index
             )
+        except FrameLastLeafError:
+            show_last_leaf_refused(self)
+            return
         except DocumentError:
-            return  # last-layer removal is refused (UI-007).
+            return  # every other refusal stays silent.
         self.push_struct(cmd, self.tr("Remove Layer"))
 
     def _on_duplicate(self) -> None:
@@ -726,7 +735,7 @@ class Layer_Panel(QWidget):
                 label = self.tr("Add Mask")
             else:
                 self._mask_edit_action.setChecked(False)
-                self.maskEditToggled.emit(False)
+                self.maskEditToggled.emit(False, node)
                 cmd = doc.make_detach_mask_command(
                     list(path), frame_index=self._frame_index
                 )
@@ -741,7 +750,7 @@ class Layer_Panel(QWidget):
         if checked and (node is None or node.mask is None):
             self._mask_edit_action.setChecked(False)
             return
-        self.maskEditToggled.emit(checked)
+        self.maskEditToggled.emit(checked, node)
 
     def _on_reference(self, checked: bool) -> None:
         doc = self._document

@@ -30,6 +30,14 @@ animate it — a list of frames. You can keep several documents open at once; se
 **`.pixproj`** project files, the validated, versioned save format the whole app
 (and the cloud layer) uses.
 
+A saved project's file name always ends in `.pixproj`, in lower case: the editor
+adds or adjusts that ending if the name you give does not have it. If the file it
+is then about to write is a different file from the one you named, and it already
+exists, the editor asks **Replace File?** before writing anything. **Replace**
+saves your project over that file. **Cancel** leaves the file as it was and does
+not save your project; it is the default button, and pressing **Esc** or closing
+the question does the same.
+
 ## Undo & redo
 
 Almost every edit — painting, a layer change, a transform, a frame edit, an

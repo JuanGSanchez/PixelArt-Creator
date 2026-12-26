@@ -47,8 +47,12 @@ network, no crash.
 "pixelart_creator.data.assistant_cli:main"`` as a console script — that edit
 belongs to the packaging layer (Article IX), not here.
 
-Exit codes: ``0`` ok / ``1`` runtime error (``AssistantError``/``LLMError``/write
-error) / ``2`` bad args or a defensive load failure (``ProjectIOError``) / ``3`` not
+**Reports.** A save that fails for any reason prints one line naming the output and
+the reason, with no traceback (``REQ-PSI-CLI-001``). A group mask removed while opening
+the input is named once on the error stream and the run goes on (``REQ-PSI-CLI-002``).
+
+Exit codes: ``0`` ok / ``1`` runtime error (``AssistantError``/``LLMError``/failed
+save) / ``2`` bad args or a defensive load failure (``ProjectIOError``) / ``3`` not
 configured (no provider endpoint + key).
 """
 
@@ -56,13 +60,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Callable, Optional, Sequence, TextIO
+from typing import Callable, List, Optional, Sequence, TextIO
 
 from pixelart_creator.data.llm.anthropic_translator import AnthropicTranslator
 from pixelart_creator.data.llm.openai_compatible import OpenAICompatibleAdapter
 from pixelart_creator.data.llm.port import LLMError, LLMPort
 from pixelart_creator.data.project_io import (
     ProjectIOError,
+    group_masks_removed_message,
     load_project,
     save_project,
 )
@@ -245,7 +250,7 @@ def main(
     argv: Optional[Sequence[str]] = None,
     *,
     backend: Optional[ChatBackend] = None,
-    load_document: Callable[[str], Document] = load_project,
+    load_document: Callable[..., Document] = load_project,
     save_document: Callable[[Document, str], object] = save_project,
     stdin: Optional[TextIO] = None,
     stdout: Optional[TextIO] = None,
@@ -256,7 +261,7 @@ def main(
     Loads ``--input`` (IO-3), resolves the instruction (``--prompt`` or stdin),
     constructs (or uses the injected) backend, drives one bounded agentic turn with the
     tiered gate, saves ``--output`` on success, and maps failures to exit codes (``0``
-    ok / ``1`` runtime-or-write error / ``2`` bad args or defensive load error / ``3``
+    ok / ``1`` runtime-or-save error / ``2`` bad args or defensive load error / ``3``
     not configured). See the module docstring.
 
     The ``backend`` and ``load_document``/``save_document`` parameters are **injectable
@@ -269,6 +274,8 @@ def main(
         argv: CLI arguments (defaults to ``sys.argv[1:]``).
         backend: An injected backend; when ``None`` it is built from the provider flags.
         load_document: The ``.pixproj`` loader (defaults to the shipped defensive one).
+            Called with the input path and a ``removed_group_masks`` list, as
+            :func:`~pixelart_creator.data.project_io.load_project` takes it.
         save_document: The ``.pixproj`` saver (defaults to the shipped saver).
         stdin/stdout/stderr: Injectable streams (default to the real process streams).
     """
@@ -287,11 +294,14 @@ def main(
         )
         return _EXIT_BAD_ARGS
 
+    removed_masks: List[str] = []
     try:
-        document = load_document(args.input)
+        document = load_document(args.input, removed_group_masks=removed_masks)
     except ProjectIOError as exc:
         err_stream.write(f"pixelart-assistant: input error: {exc}\n")
         return _EXIT_BAD_ARGS
+    if removed_masks:
+        err_stream.write(group_masks_removed_message(removed_masks) + "\n")
 
     active_backend: ChatBackend = (
         backend
@@ -344,8 +354,10 @@ def main(
 
     try:
         save_document(document, args.output)
-    except OSError as exc:
-        err_stream.write(f"pixelart-assistant: write error: {exc}\n")
+    except Exception as exc:  # a save that fails for any reason is reported
+        reason = str(exc) or type(exc).__name__
+        line = f'pixelart-assistant: write error: "{args.output}": {reason}'
+        err_stream.write(" ".join(line.splitlines()) + "\n")
         return _EXIT_RUNTIME_ERROR
 
     return _EXIT_OK

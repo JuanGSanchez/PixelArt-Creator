@@ -36,7 +36,7 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import List, Sequence, Tuple, Union
+from typing import List, Optional, Sequence, Tuple, Union
 
 from pixelart_creator.data import project_io
 from pixelart_creator.data.asset_cas import CasError, ContentAddressableStore
@@ -500,12 +500,15 @@ def _load_bundle_manifest(manifest_path: Path) -> None:
         raise AssetExportError(f"unsupported bundle schema_version {schema_version!r}")
 
 
-def _reconstruct_project(project_path: Path) -> Document:
+def _reconstruct_project(
+    project_path: Path, removed_group_masks: List[str]
+) -> Document:
     """Read + json-parse (never eval/exec) the embedded ``.pixproj`` into a Document.
 
     Reuses the shipped defensive PIO-1 deserialiser
     (:func:`~pixelart_creator.data.project_io.deserialize`); a malformed payload raises
-    :class:`AssetExportError` (the PIO-1 family).
+    :class:`AssetExportError` (the PIO-1 family). The names of the groups whose mask
+    the deserialiser removed are appended to ``removed_group_masks``.
     """
     try:
         text = project_path.read_text(encoding="utf-8")
@@ -518,7 +521,7 @@ def _reconstruct_project(project_path: Path) -> Document:
             f"bundle project payload is not valid JSON: {exc}"
         ) from exc
     try:
-        return project_io.deserialize(payload)
+        return project_io.deserialize(payload, removed_group_masks=removed_group_masks)
     except ProjectIOError as exc:
         raise AssetExportError(f"bundle project payload is invalid: {exc}") from exc
 
@@ -527,6 +530,8 @@ def import_project_bundle(
     bundle: Union[str, Path],
     cas: ContentAddressableStore,
     target_dir: Union[str, Path],
+    *,
+    removed_group_masks: Optional[List[str]] = None,
 ) -> Tuple[Document, AssetCatalog]:
     """Import an untrusted ``.pixbundle``, reconstructing the project + its assets.
 
@@ -550,11 +555,17 @@ def import_project_bundle(
       the shipped defensive :func:`import_project_assets`, which content-hash-verifies
       each blob (tamper defence) and path-traversal-defends the catalog.
 
+    A group whose mask is not the canvas size is loaded without it, whether or not
+    ``removed_group_masks`` is given; the list is the caller's only way to know.
+
     Args:
         bundle: The ``.pixbundle`` file to import (untrusted).
         cas: The store the embedded (content-hash-verified) blobs are imported into.
         target_dir: The directory the validated bundle contents are atomically moved to;
             it must not already exist.
+        removed_group_masks: If given, the names of the groups whose mask was
+            removed are appended to it, each once, in layer-panel order, after the
+            import has succeeded. Nothing is appended when the bundle is refused.
 
     Returns:
         A ``(document, catalog)`` tuple — the reconstructed project and its catalog.
@@ -616,7 +627,9 @@ def import_project_bundle(
                 _extract_member_streamed(archive, info, dest)
 
         _load_bundle_manifest(scratch / BUNDLE_MANIFEST_FILENAME)
-        document = _reconstruct_project(scratch / BUNDLE_PROJECT_FILENAME)
+        # Held back until every later check has passed, so a refusal reports nothing.
+        removed: List[str] = []
+        document = _reconstruct_project(scratch / BUNDLE_PROJECT_FILENAME, removed)
         # Content-hash-verify + import every referenced blob via the shipped defence.
         catalog = import_project_assets(scratch, cas)
 
@@ -626,6 +639,8 @@ def import_project_bundle(
             raise AssetExportError(
                 f"cannot finalise import into {str(target_dir)!r}: {exc}"
             ) from exc
+        if removed_group_masks is not None:
+            removed_group_masks.extend(removed)
         return document, catalog
     except BaseException:
         shutil.rmtree(scratch, ignore_errors=True)

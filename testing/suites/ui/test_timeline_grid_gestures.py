@@ -1,4 +1,4 @@
-"""Timeline grid gesture acceptance tests (REQ-P5-UI-025, -031).
+"""Timeline grid gesture acceptance tests (REQ-P5-UI-025, -031, -033).
 
 Every drag here is driven by **real qtbot mouse events** on the grid's
 viewport/header viewports, never by calling the internal seam
@@ -33,12 +33,14 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtGui import QContextMenuEvent, QUndoStack
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
+from pixelart_creator.data import project_io as pio
 from pixelart_creator.logic.constants import MAX_LAYERS_PER_FRAME
-from pixelart_creator.logic.document import Document, DocumentError
+from pixelart_creator.logic.document import Document, DocumentError, LayerGroup
 from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.track_table import EMPTY_CELL, track_table
+from pixelart_creator.ui.cel_overwrite_dialog import Cel_Overwrite_Dialog
 from pixelart_creator.ui.timeline_grid_view import Timeline_Grid_View
 from pixelart_creator.ui.timeline_panel import Timeline_Panel
 from testing.suites.ui.conftest import release_latched_modifiers
@@ -1194,6 +1196,156 @@ def test_clicked_signal_with_invalid_index_is_a_safe_no_op(qtbot):
 
     assert frame_events == []
     assert layer_events == []
+
+
+# --------------------------------------------------------------------------- #
+# REQ-P5-UI-033 / REQ-P5-LOGIC-016 — a refused drop asks nothing              #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def raised(monkeypatch, mute_message_boxes):
+    """Answer every dialog and message box at once, and record it.
+
+    Returns ``(questions, boxes)``: the overwrite questions, then every other
+    dialog or message box. Nothing that is raised can block the module: each one
+    is cancelled or acknowledged on the spot.
+    """
+    questions: list = []
+    boxes: list = mute_message_boxes  # already records warning/information/critical
+
+    def cancel_the_question(dialog):
+        questions.append("overwrite")
+        return QDialog.DialogCode.Rejected
+
+    def cancel_dialog(dialog, *args):
+        boxes.append(type(dialog).__name__)
+        return QDialog.DialogCode.Rejected
+
+    def cancel_box(box, *args):
+        boxes.append(type(box).__name__)
+        return QMessageBox.StandardButton.Cancel
+
+    def cancel_static_question(*args, **kwargs):
+        boxes.append("question")
+        return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(QDialog, "exec", cancel_dialog)
+    monkeypatch.setattr(QMessageBox, "exec", cancel_box)
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(cancel_static_question))
+    monkeypatch.setattr(Cel_Overwrite_Dialog, "exec", cancel_the_question)
+    return questions, boxes
+
+
+def _layers_and_group_doc() -> Document:
+    """Two frames holding the same two layers and the same group.
+
+    "Outline" is the dragged layer and is drawn differently in each frame;
+    "Base" stays behind, so no drag here could leave a frame without a layer.
+    """
+    doc = Document(64, 64, palette=Palette(STARTER))
+    doc.frames[0].layers[0].name = "Base"
+    outline = doc.add_layer("Outline", frame_index=0)
+    outline.buffer.fill_rect(0, 0, 64, 64, (200, 20, 20, 255))
+    doc.frames[0].layers.append(LayerGroup("Folder"))
+    doc.make_duplicate_frame_command(0).execute()
+    doc.frames[1].layers[1].buffer.fill_rect(0, 0, 64, 64, (20, 20, 200, 255))
+    return doc
+
+
+def _drag_onto_drawn_cell(qtbot, grid, source, target, *, copying: bool) -> None:
+    """Drag the cell ``source`` onto ``target``, each a ``(row, column)`` pair.
+
+    Both cells must be drawn and on screen, and the drag must be live over the
+    target before the release, so that a gesture which never arrives cannot pass
+    for one that was refused.
+    """
+    modifiers = (
+        Qt.KeyboardModifier.ControlModifier
+        if copying
+        else Qt.KeyboardModifier.NoModifier
+    )
+    for row, column in (source, target):
+        assert grid.model().cell_at(row, column) is not EMPTY_CELL
+    start = _cell_center(grid, *source)
+    end = _cell_center(grid, *target)
+    assert grid.viewport().rect().contains(start), "source cell is off screen"
+    assert grid.viewport().rect().contains(end), "target cell is off screen"
+
+    _drag(qtbot, grid.viewport(), start, end, modifiers=modifiers, release=False)
+    assert grid.cursor().shape() in (
+        Qt.CursorShape.DragMoveCursor,
+        Qt.CursorShape.DragCopyCursor,
+    ), "no drag is live"
+    assert grid.currentIndex() == grid.model().index(*target)
+
+    qtbot.mouseRelease(grid.viewport(), Qt.MouseButton.LeftButton, modifiers, pos=end)
+    assert QApplication.keyboardModifiers() == modifiers  # the release said which
+    qtbot.wait(50)  # lets a box raised after the release come up
+
+
+def _dialogs_on_screen() -> list:
+    return [
+        widget
+        for widget in QApplication.topLevelWidgets()
+        if isinstance(widget, QDialog) and widget.isVisible()
+    ]
+
+
+@pytest.mark.parametrize("copying", [False, True], ids=["move", "copy"])
+@pytest.mark.parametrize(
+    "source_label, target_label",
+    [("Outline", "Folder"), ("Folder", "Outline")],
+    ids=["layer-onto-group", "group-onto-layer"],
+)
+def test_req_p5_ui_033_a_refused_drag_onto_a_drawn_cell_asks_nothing(
+    qtbot, raised, source_label: str, target_label: str, copying: bool
+):
+    """A drop that is refused overwrites nothing, so the overwrite question is
+    not asked (REQ-P5-UI-033); no box is shown, no command is pushed and the
+    document is unchanged (REQ-P5-LOGIC-016). A group's cell at either end of
+    the drag, dropped on a drawn cell of the other frame."""
+    questions, boxes = raised
+    doc = _layers_and_group_doc()
+    _panel, grid, stack = _make_panel(qtbot, doc)
+    table = track_table(doc, active_frame=0)
+    rows = {row.label: index for index, row in enumerate(table.rows)}
+    before = pio.serialize(doc)
+
+    _drag_onto_drawn_cell(
+        qtbot,
+        grid,
+        (rows[source_label], 0),
+        (rows[target_label], 1),
+        copying=copying,
+    )
+
+    assert questions == [], "the overwrite question was asked"
+    assert boxes == [] and _dialogs_on_screen() == [], f"a box was shown: {boxes!r}"
+    assert stack.count() == 0, "a command was pushed"
+    assert pio.serialize(doc) == before, "the document changed"
+
+
+@pytest.mark.parametrize("copying", [False, True], ids=["move", "copy"])
+def test_req_p5_ui_033_the_same_drag_between_two_layer_cells_asks_once(
+    qtbot, raised, copying: bool
+):
+    """Control for the refused drags, in the same project: between the two layer
+    cells the drop would overwrite, so it is asked about exactly once
+    (REQ-P5-UI-033). The question is cancelled, so nothing is pushed."""
+    questions, boxes = raised
+    doc = _layers_and_group_doc()
+    _panel, grid, stack = _make_panel(qtbot, doc)
+    table = track_table(doc, active_frame=0)
+    row = next(i for i, r in enumerate(table.rows) if r.label == "Outline")
+    before = pio.serialize(doc)
+
+    _drag_onto_drawn_cell(qtbot, grid, (row, 0), (row, 1), copying=copying)
+
+    assert questions == ["overwrite"]
+    assert boxes == [] and _dialogs_on_screen() == [], f"a box was shown: {boxes!r}"
+    assert stack.count() == 0
+    assert pio.serialize(doc) == before
 
 
 # --------------------------------------------------------------------------- #

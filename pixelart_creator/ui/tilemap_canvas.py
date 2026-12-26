@@ -46,8 +46,9 @@ Phase-5 ``CanvasScene.shutdown_prewarm`` fix exactly.
 **Stamping (REQ-P6-UI-005..007/-009).** Stamp / eraser / rectangle-fill each push
 **exactly one** :class:`~pixelart_creator.ui.commands.TilemapCommand` wrapping the
 ``logic/tilemap`` reversible factory; flip/rotate map the active stamp to the GID
-flag transform (diagonal→H→V); the per-layer auto-tile toggle sets the layer's
-:class:`~pixelart_creator.logic.autotile.AutotileRuleset` so placement resolves
+flag transform (diagonal→H→V); the per-layer auto-tile switch is one undoable
+command setting the layer's
+:class:`~pixelart_creator.logic.autotile.AutotileRuleset`, so placement resolves
 display tiles via ``logic/autotile`` (all domain logic stays in ``logic/`` —
 Article I / S11).
 """
@@ -96,6 +97,7 @@ from pixelart_creator.logic.tilemap import (
     GID_MASK,
     Tilemap,
     TilemapError,
+    make_set_autotile_command,
 )
 from pixelart_creator.ui.canvas_view import opengl_viewport_requested
 from pixelart_creator.ui.commands import TilemapCommand
@@ -703,43 +705,61 @@ class Tilemap_Canvas(QGraphicsView):
         """Return the active stamp's ``(flip_h, flip_v, flip_d)`` flags."""
         return (self._flip_h, self._flip_v, self._flip_d)
 
-    # -- auto-tile mode (per active layer; view/tool state, not undoable) -
+    # -- auto-tile mode (per active layer; saved with the map, undoable) --
 
-    def set_autotile_enabled(self, enabled: bool) -> None:
-        """Enable/disable Blob-47 auto-tiling on the active layer (mode change).
+    def set_autotile_enabled(self, enabled: bool) -> Optional[Command]:
+        """Build the command switching Blob-47 auto-tiling on the active layer.
+
+        The layer's ruleset is saved with the project, so the switch is a document
+        edit: nothing is changed here, and the caller pushes the returned command
+        as one undoable entry. The stamps made under it stay one command each.
 
         Building the ruleset assumes the active brush's tile is the first of a
         contiguous 47-frame blob atlas (``base_gid .. base_gid+46``). If the
-        owning tileset does not contain all 47 frames the toggle is refused with a
-        user-facing notice (never a crash). Toggling auto-tile is a brush/layer
-        **mode**, not a document mutation, so it pushes no ``QUndoCommand``
-        (CL-13); the stamps made under it stay one undoable command each.
+        owning tileset does not contain all 47 frames the switch is refused with a
+        user-facing notice (never a crash) and :attr:`autotileChanged` reports
+        ``False``.
+
+        Args:
+            enabled: ``True`` to switch auto-tiling on, ``False`` to switch it off.
+
+        Returns:
+            The unapplied command, or ``None`` when there is nothing to push: no
+            active layer, a refused switch, or a layer that already holds the
+            requested state.
         """
         tilemap = self._scene.tilemap()
         if tilemap is None or not 0 <= self._active_layer < len(tilemap.layers):
-            return
+            return None
         layer = tilemap.layers[self._active_layer]
-        if not enabled:
-            layer.autotile = None
-            self.autotileChanged.emit(False)
-            return
-        base = self._brush_base_gid
-        frame_gids = list(range(base, base + BLOB_TILE_COUNT))
-        try:
-            for gid in frame_gids:
-                tilemap.resolve(gid)  # every frame must be a known tile
-            ruleset = AutotileRuleset(terrain_gid=base, frame_gids=frame_gids)
-        except (TilemapError, ValueError) as exc:
-            self._warn(
-                self.tr("Auto-tile"),
-                failure_messages.failure_text(
-                    failure_messages.logged_failure_kind(exc)
-                ),
-            )
-            self.autotileChanged.emit(False)
-            return
-        layer.autotile = ruleset
-        self.autotileChanged.emit(True)
+        ruleset: Optional[AutotileRuleset] = None
+        if enabled:
+            base = self._brush_base_gid
+            frame_gids = list(range(base, base + BLOB_TILE_COUNT))
+            try:
+                for gid in frame_gids:
+                    tilemap.resolve(gid)  # every frame must be a known tile
+                ruleset = AutotileRuleset(terrain_gid=base, frame_gids=frame_gids)
+            except (TilemapError, ValueError) as exc:
+                self._warn(
+                    self.autotile_label(),
+                    failure_messages.failure_text(
+                        failure_messages.logged_failure_kind(exc)
+                    ),
+                )
+                self.autotileChanged.emit(False)
+                return None
+        if ruleset == layer.autotile:
+            return None
+        return make_set_autotile_command(layer, ruleset)
+
+    def autotile_label(self) -> str:
+        """Return the translated name of the auto-tile switch."""
+        return self.tr("Auto-tile")
+
+    def notify_autotile_changed(self) -> None:
+        """Emit :attr:`autotileChanged` with the active layer's current mode."""
+        self.autotileChanged.emit(self.is_autotile_enabled())
 
     def is_autotile_enabled(self) -> bool:
         """Return whether the active layer has an auto-tile ruleset set."""

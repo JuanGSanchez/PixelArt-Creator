@@ -85,6 +85,7 @@ from pixelart_creator.logic.constants import MAX_LAYERS_PER_FRAME
 from pixelart_creator.logic.document import (
     Document,
     DocumentError,
+    FrameLastLeafError,
     Layer,
     LayerGroup,
     LayerNode,
@@ -95,6 +96,7 @@ from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.logic.project_prefs import CONFIRM_CEL_OVERWRITE
 from pixelart_creator.logic.track_table import EMPTY_CELL, Cell, TrackTable, track_table
 from pixelart_creator.ui.cel_overwrite_dialog import Cel_Overwrite_Dialog
+from pixelart_creator.ui.integrity_notices import show_last_leaf_refused
 
 #: Longest edge (px) of a cached per-cell thumbnail. Mirrors
 #: ``timeline_panel._THUMBNAIL_EDGE`` exactly (visual consistency between the two
@@ -804,46 +806,47 @@ class Timeline_Grid_View(QTableView):
         document = self._document
         push = self._push
 
-        def _build_and_push() -> None:
-            try:
-                if copying:
-                    cmd = document.make_copy_cel_command(
-                        source_frame_index=source_frame,
-                        source_track_id=source_track,
-                        dest_frame_index=dest_frame,
-                        dest_track_id=dest_track,
-                    )
-                    label = self.tr("Copy Cel")
-                else:
-                    cmd = document.make_move_cel_command(
-                        source_frame_index=source_frame,
-                        source_track_id=source_track,
-                        dest_frame_index=dest_frame,
-                        dest_track_id=dest_track,
-                    )
-                    label = self.tr("Move Cel")
-            except DocumentError:
-                self.rebuild()
-                return
-            push(cmd, label)
+        make_command = (
+            document.make_copy_cel_command
+            if copying
+            else document.make_move_cel_command
+        )
+        # Built before any question is asked, so that a refused gesture asks
+        # nothing: building a command changes nothing in the document.
+        try:
+            cmd = make_command(
+                source_frame_index=source_frame,
+                source_track_id=source_track,
+                dest_frame_index=dest_frame,
+                dest_track_id=dest_track,
+            )
+        except FrameLastLeafError:
+            self._reset_drag_state()  # the drag cursor must not outlast the drag.
+            self.rebuild()
+            show_last_leaf_refused(self)
+            return
+        except DocumentError:
+            self.rebuild()
+            return
+        label = self.tr("Copy Cel") if copying else self.tr("Move Cel")
 
         if dest_cell is EMPTY_CELL:
-            _build_and_push()
+            push(cmd, label)
             return
 
         # Occupied destination: confirm first (REQ-P5-UI-033), unless the
         # project's own preference registry says "suppressed" (ADR-0056).
-        if self._document.prefs.get(CONFIRM_CEL_OVERWRITE) == "suppressed":
-            _build_and_push()
+        if document.prefs.get(CONFIRM_CEL_OVERWRITE) == "suppressed":
+            push(cmd, label)
             return
         dialog = Cel_Overwrite_Dialog(self)
         if dialog.exec() != dialog.DialogCode.Accepted:
             return  # cancel leaves everything untouched, pushes nothing.
         if dialog.dont_ask_again():
-            self._document.prefs = self._document.prefs.with_value(
+            document.prefs = document.prefs.with_value(
                 CONFIRM_CEL_OVERWRITE, "suppressed"
             )
-        _build_and_push()
+        push(cmd, label)
 
     # -- i18n / a11y ------------------------------------------------------------
 

@@ -25,25 +25,30 @@ round-trip.
 The canonical GID masks live in ``logic/tilemap`` and are imported **downward**
 (``data -> logic``, permitted); a forbidden ``logic -> data`` edge never appears.
 Paths are built with :mod:`pathlib` for portability.
+
+Maps and linked tilesets are read, and maps written, through
+``data/json_text.py`` under one nesting limit (REQ-PSI-DATA-009; ADR-0080);
+each linked file is counted on its own.
 """
 
 from __future__ import annotations
 
 import base64
 import gzip
-import json
 import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from pixelart_creator.data.json_text import JsonTextError, encode_json, read_json_file
 from pixelart_creator.data.project_io import ProjectIOError
 from pixelart_creator.logic.constants import (
     MAX_CANVAS_HEIGHT,
     MAX_CANVAS_WIDTH,
     MAX_TILE_DIMENSION,
     MAX_TILEMAP_COORD,
+    MAX_TILEMAP_LAYERS,
     TILEMAP_CHUNK_SIZE,
 )
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
@@ -56,6 +61,7 @@ from pixelart_creator.logic.tilemap import (
 from pixelart_creator.logic.tileset import Tileset
 
 __all__ = [
+    "TiledLayerLimitError",
     "export_tilemap",
     "write_tiled_json",
     "import_tilemap",
@@ -128,6 +134,23 @@ _KNOWN_TILELAYER_KEYS = frozenset(
         "compression",
     }
 )
+
+
+class TiledLayerLimitError(ProjectIOError):
+    """Raised when a Tiled map holds more tile layers than a tilemap may.
+
+    Attributes:
+        count: The number of tile layers in the map.
+        limit: The most a tilemap may hold.
+    """
+
+    def __init__(self, count: int, limit: int) -> None:
+        """Store the map's tile-layer ``count`` and the ``limit`` it exceeds."""
+        super().__init__(
+            f"The map has {count} tile layers, more than the limit of {limit}."
+        )
+        self.count = count
+        self.limit = limit
 
 
 # --------------------------------------------------------------------------- #
@@ -482,10 +505,20 @@ def write_tiled_json(
     encoding: str = "csv",
     compression: Optional[str] = None,
 ) -> Path:
-    """Export ``tilemap`` and write it as Tiled JSON to ``path`` (portable path)."""
+    """Export ``tilemap`` and write it as Tiled JSON to ``path`` (portable path).
+
+    Raises:
+        ProjectIOError: If the map cannot be exported or the file would be
+            nested past the limit; nothing is written.
+        OSError: If the file cannot be written.
+    """
     target = Path(path)
-    payload = export_tilemap(tilemap, encoding=encoding, compression=compression)
-    target.write_text(json.dumps(payload), encoding="utf-8")
+    try:
+        payload = export_tilemap(tilemap, encoding=encoding, compression=compression)
+        text = encode_json(payload)
+    except (JsonTextError, RecursionError) as exc:
+        raise ProjectIOError(f"cannot write {target}: {exc}") from exc
+    target.write_text(text, encoding="utf-8")
     return target
 
 
@@ -557,13 +590,16 @@ def _import_tileset(
                 "external .tsj tileset requires a base directory "
                 "(use read_tiled_json)"
             )
-        resolved = (base_dir / source_ref).resolve()
+        unreadable = f"cannot read external tileset {source_ref!r}"
         try:
-            external = json.loads(resolved.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ProjectIOError(
-                f"cannot read external tileset {source_ref!r}: {exc}"
-            ) from exc
+            # ValueError: on some systems resolving an impossible name raises it.
+            resolved = (base_dir / source_ref).resolve()
+        except (OSError, ValueError) as exc:
+            raise ProjectIOError(f"{unreadable}: {exc}") from exc
+        try:
+            external = read_json_file(resolved)
+        except (OSError, JsonTextError) as exc:
+            raise ProjectIOError(f"{unreadable}: {exc}") from exc
         _require(isinstance(external, dict), "external tileset must be a JSON object")
         merged = dict(external)
         merged["firstgid"] = firstgid
@@ -697,6 +733,22 @@ def _import_tile_layer(
     return layer, _extra_fields(entry, _KNOWN_TILELAYER_KEYS)
 
 
+def _check_layer_count(layers: Any) -> None:
+    """Refuse too many tile layers; other layer kinds are not counted.
+
+    A value that is not a list is left to the validation of the map itself.
+    """
+    if not isinstance(layers, list):
+        return
+    count = sum(
+        1
+        for entry in layers
+        if isinstance(entry, dict) and entry.get("type") == "tilelayer"
+    )
+    if count > MAX_TILEMAP_LAYERS:
+        raise TiledLayerLimitError(count, MAX_TILEMAP_LAYERS)
+
+
 def import_tilemap(
     data: Dict[str, Any], *, base_dir: Optional[Union[str, Path]] = None
 ) -> Tilemap:
@@ -713,6 +765,9 @@ def import_tilemap(
         base_dir: Directory used to resolve external ``.tsj`` tileset references.
 
     Raises:
+        TiledLayerLimitError: If the map holds more than
+            :data:`~pixelart_creator.logic.constants.MAX_TILEMAP_LAYERS` tile
+            layers; raised before anything is built.
         ProjectIOError: On any malformed / out-of-bounds / unsupported field.
     """
     _require(isinstance(data, dict), "Tiled map must be a JSON object")
@@ -727,6 +782,7 @@ def import_tilemap(
     _require(isinstance(infinite, bool), "infinite must be a bool")
     tile_width = _check_tile_dim("tilewidth", _get(data, "tilewidth", int))
     tile_height = _check_tile_dim("tileheight", _get(data, "tileheight", int))
+    _check_layer_count(data.get("layers"))
 
     name = data.get("name")
     tilemap = Tilemap(
@@ -770,14 +826,15 @@ def read_tiled_json(path: Union[str, Path]) -> Tilemap:
 
     External ``.tsj`` tileset references are resolved relative to ``path``'s
     directory. A malformed file raises :class:`ProjectIOError` (never a crash).
+
+    Raises:
+        TiledLayerLimitError: If the map holds too many tile layers.
+        ProjectIOError: If the map, or a tileset it links to, cannot be read or
+            decoded, is nested past the limit, or is malformed.
     """
     target = Path(path)
     try:
-        text = target.read_text(encoding="utf-8")
-    except OSError as exc:
+        payload = read_json_file(target)
+    except (OSError, JsonTextError) as exc:
         raise ProjectIOError(f"cannot read {target}: {exc}") from exc
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ProjectIOError(f"{target} is not valid JSON: {exc}") from exc
     return import_tilemap(payload, base_dir=target.parent)

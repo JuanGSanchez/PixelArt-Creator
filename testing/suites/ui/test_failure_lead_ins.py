@@ -72,6 +72,7 @@ import pixelart_creator
 import pixelart_creator.ui.dependency_graph_view as dependency_graph_view
 import pixelart_creator.ui.export_worker as export_worker
 import pixelart_creator.ui.failure_messages as failure_messages
+import pixelart_creator.ui.integrity_notices as integrity_notices
 import pixelart_creator.ui.provider_config_dialog as provider_config_dialog
 import pixelart_creator.ui.realtime_actions as realtime_actions
 import pixelart_creator.ui.script_runner_panel as script_runner_panel
@@ -739,6 +740,27 @@ def _drive_import_box(env: Env, kind: str) -> str:
     return _warning_text(env)
 
 
+def _drive_open_box(env: Env, kind: str) -> str:
+    """Report a project that could not be opened through the window's own handler."""
+    window = _window(env)
+    env.boxes.clear()
+    window._notify_open_error(
+        str(env.tmp_path / "project.pixproj"), plant(ProjectIOError, kind)
+    )
+    return _warning_text(env)
+
+
+def _drive_save_failed(env: Env, kind: str) -> str:
+    """Report a failed save through the integrity notice; read the box."""
+    parent = QWidget()
+    env.qtbot.addWidget(parent)
+    env.boxes.clear()
+    integrity_notices.show_save_failed(
+        parent, "project.pixproj", plant(ProjectIOError, kind)
+    )
+    return _warning_text(env)
+
+
 def _drive_export_summary(env: Env, kind: str) -> str:
     """Fail one export target on the window's controller; read the summary box."""
     window = _window(env)
@@ -993,10 +1015,22 @@ SURFACES: Tuple[Surface, ...] = (
         _drive_import_box,
     ),
     Surface(
+        "open failed box",
+        "main_window.py",
+        ("Could not open %1:\n%2",),
+        _drive_open_box,
+    ),
+    Surface(
         "export summary box",
         "main_window.py",
         ("%n export target(s) failed:\n%2",),
         _drive_export_summary,
+    ),
+    Surface(
+        "save failed box",
+        "integrity_notices.py",
+        ("Could not save %1:\n%2",),
+        _drive_save_failed,
     ),
     Surface(
         "guide topic pane",

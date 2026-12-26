@@ -27,7 +27,13 @@ from dataclasses import dataclass
 from typing import Callable, List, Tuple
 
 from pixelart_creator.logic import history
-from pixelart_creator.logic.document import Document, Layer, iter_layers
+from pixelart_creator.logic.document import (
+    Document,
+    LayerGroup,
+    LayerNode,
+    iter_layers,
+    iter_masked_nodes,
+)
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 
 #: RGBA channel count — format-intrinsic, not a tuning value (Article II
@@ -52,9 +58,9 @@ class TransformTarget:
     :func:`make_document_transform_command`'s undo restores byte-exactly.
     """
 
-    #: The :class:`~pixelart_creator.logic.document.Layer` this target
-    #: commits into. Never read or written by :meth:`DocumentTransformRun.step`.
-    holder: Layer
+    #: The layer or group this target commits into (a group only for
+    #: ``"mask"``). Never read or written by :meth:`DocumentTransformRun.step`.
+    holder: LayerNode
     #: The attribute on ``holder`` to swap at commit: ``"buffer"`` or ``"mask"``.
     attribute: str
     #: The buffer to resample, as it stood when this target was enumerated.
@@ -64,10 +70,13 @@ class TransformTarget:
 def enumerate_targets(document: Document) -> List[TransformTarget]:
     """Enumerate every buffer a whole-document transform must resample.
 
-    Per frame, per :func:`~pixelart_creator.logic.document.iter_layers` walk
-    (the same public walk ``ui/commands.py``'s ``CanvasResizeCommand`` uses,
-    so nested group leaves are included), emits the layer's ``buffer``
-    target, then its ``mask`` target when ``layer.mask is not None``.
+    Per frame, first every leaf in
+    :func:`~pixelart_creator.logic.document.iter_layers` order (nested group
+    leaves included): the layer's ``buffer`` target, then its ``mask`` target
+    when ``layer.mask is not None``. Then, still within that frame, the
+    ``mask`` target of every masked group at every depth, in
+    :func:`~pixelart_creator.logic.document.iter_masked_nodes` order (an outer
+    group before the groups inside it). A group has no ``buffer`` target.
     **This order is the contract**: it is the progress order a stepping run
     reports and the order results are committed in.
     """
@@ -77,6 +86,10 @@ def enumerate_targets(document: Document) -> List[TransformTarget]:
             targets.append(TransformTarget(layer, "buffer", layer.buffer))
             if layer.mask is not None:
                 targets.append(TransformTarget(layer, "mask", layer.mask))
+        for node in iter_masked_nodes(frame.layers):
+            if isinstance(node, LayerGroup):
+                assert node.mask is not None
+                targets.append(TransformTarget(node, "mask", node.mask))
     return targets
 
 

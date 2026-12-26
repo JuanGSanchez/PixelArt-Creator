@@ -512,7 +512,9 @@ def _flatten_group(
     D4). The cache is a single-entry MRU keyed by the region tuple; document.py
     invalidates it (sets ``node._composite_cache = None``) up the whole ancestor
     chain on any child/attribute/order/mask change, so a stale cache can never
-    render a wrong composite (SC-UI-012-2).
+    render a wrong composite (SC-UI-012-2). A stored picture without a
+    rectangle (``(None, array)``) is old: it matches no region key, and the
+    composite made here replaces it.
 
     The cached array is only ever read as a ``src`` (``blend_arrays`` copies via
     ``astype`` and never mutates its inputs), so returning it is safe. Nodes

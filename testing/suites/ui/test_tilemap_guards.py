@@ -20,6 +20,7 @@ from pixelart_creator.data.project_io import ProjectIOError
 from pixelart_creator.ui import tilemap_canvas as tc_module
 from pixelart_creator.ui import tilemap_io_actions as io_actions
 from pixelart_creator.ui import tilemap_layer_panel as tlp_module
+from pixelart_creator.ui.commands import TilemapCommand
 from pixelart_creator.ui.theme import canvas_roles
 from pixelart_creator.ui.tilemap_canvas import Tilemap_Canvas, TilemapTool
 from pixelart_creator.ui.tilemap_layer_panel import Tilemap_Layer_Panel
@@ -91,18 +92,28 @@ def test_stamp_and_fill_unknown_gid_warn_without_crash(
 
 
 def test_autotile_disable_clears_ruleset(qtbot, theme, make_blob_setup):
-    """Disabling auto-tile clears the layer ruleset and emits False (mode change)."""
+    """Disabling auto-tile clears the layer ruleset and emits False (one entry)."""
     tileset, tilemap = make_blob_setup()
     canvas, stack = _canvas(qtbot, tilemap, tileset, theme)
     canvas.set_brush_gid(tileset.first_gid)
-    canvas.set_autotile_enabled(True)
+
+    def switch_command(enabled):
+        return TilemapCommand(
+            canvas.set_autotile_enabled(enabled),
+            canvas.notify_autotile_changed,
+            canvas.autotile_label(),
+        )
+
+    stack.push(switch_command(True))
     assert canvas.is_autotile_enabled()
     emitted = []
     canvas.autotileChanged.connect(emitted.append)
-    canvas.set_autotile_enabled(False)
+    switch_off = switch_command(False)
+    assert canvas.is_autotile_enabled()  # building the switch changes nothing
+    stack.push(switch_off)
     assert canvas.is_autotile_enabled() is False
     assert emitted[-1] is False
-    assert stack.index() == 0  # toggling never pushes a command (CL-13)
+    assert stack.index() == 2  # each switch is saved with the map: one entry each
 
 
 def test_wheel_at_max_zoom_is_noop(qtbot, theme, make_tilemap_setup):
