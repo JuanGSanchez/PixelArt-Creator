@@ -27,7 +27,11 @@
 # 3-OS matrix — ubuntu-latest + windows-latest + macos-latest — each leg running
 # the FULL test suite headless (QT_QPA_PLATFORM=offscreen; the SAME pytest
 # invocation on every OS via `shell: bash`) so the platform is provably portable
-# (plan §3.1). The static/lint/type/coverage gates and the calibrated perf gates
+# (plan §3.1). On a pull_request the macOS suite runs in TWO PARTS, each in its
+# own job on its own runner: the macos-latest matrix leg runs part 1 and the
+# `macos-tests-part-2` job runs part 2, so that each fits the job time limit; the
+# `macos-result` job then reports the required check for macOS.
+# The static/lint/type/coverage gates and the calibrated perf gates
 # stay Ubuntu-only (`if: runner.os == 'Linux'`) — the perf ceilings are tuned to
 # the Ubuntu runner and the source-lint results are OS-invariant. fail-fast is
 # OFF so a genuine Windows/macOS regression does not cancel the other legs (each
@@ -112,7 +116,9 @@ jobs:
   # `pull_request` always gets the full 3-OS matrix — `main`'s ruleset
   # requires `quality-gate (ubuntu-latest)` / `(windows-latest)` /
   # `(macos-latest)` by exact job name, with NO bypass, so a pull request
-  # missing any one of the three would block merging indefinitely. Per
+  # missing any one of the three would block merging indefinitely. The first
+  # two are matrix legs of `quality-gate`; the macOS name is carried by the
+  # `macos-result` job, which needs both macOS parts. Per
   # docs.github.com's own troubleshooting page (research finding Q3,
   # verbatim): a job skipped by `if:` reports Success and does not block
   # merging, but a matrix leg that is never PRODUCED at all leaves its
@@ -166,7 +172,10 @@ jobs:
           fi
 
   quality-gate:
-    name: quality-gate (${{ matrix.os }})
+    # The macOS leg runs only part 1 of the test suite, so it carries its own
+    # name: the required check `quality-gate (macos-latest)` is reported by the
+    # `macos-result` job, which also waits for part 2.
+    name: ${{ matrix.os == 'macos-latest' && 'macOS gates and tests (part 1 of 2)' || format('quality-gate ({0})', matrix.os) }}
     needs: setup
     runs-on: ${{ matrix.os }}
     strategy:
@@ -1461,14 +1470,60 @@ jobs:
         # from the event payload and the tests read it from this variable. It
         # is blank on any other event, which the tests read as HEAD. Nothing
         # here hides a failure: no continue-on-error, no `|| true`, no skip.
+        # -v: each test's result is printed with its name as it ends, so a run
+        # that is cancelled before the summary still names what failed.
+        # MACOS_TEST_PART: set on the macOS leg only. That leg, in CI, runs every
+        # other test module (part 1 of 2); the `macos-tests-part-2` job runs the
+        # rest and first checks that no test is left out or run twice. The Linux
+        # and Windows legs, and a local run, pass no module and so run the whole
+        # suite. The list is computed from pytest's testpaths, never typed here,
+        # so a new module joins a part by itself; an empty list fails the step
+        # rather than falling back to another selection. The shell code must run
+        # on the bash 3.2 that macOS ships.
         env:
           PIXELART_REQUIRE_FALLBACK_FONT: ${{ runner.os == 'Linux' && '1' || '' }}
           PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MACOS_TEST_PART: ${{ matrix.os == 'macos-latest' && '1' || '' }}
         run: |
-          pytest -n auto -m "not slow and not gpu and not cloud_live and not assistant_live and not integration" \
+          # select_modules PART: the sorted test modules under pytest's
+          # testpaths; the odd ones are part 1, the even ones part 2.
+          select_modules() {
+          python -I - "$1" <<'PY'
+          import pathlib
+          import sys
+          import tomllib
+
+          part = int(sys.argv[1])
+          with open("pyproject.toml", "rb") as handle:
+              roots = tomllib.load(handle)["tool"]["pytest"]["ini_options"]["testpaths"]
+          modules = sorted(
+              path.as_posix()
+              for root in roots
+              for path in pathlib.Path(root).rglob("test_*.py")
+          )
+          sys.stdout.reconfigure(newline="\n")
+          sys.stdout.write("".join(name + "\n" for name in modules[part - 1 :: 2]))
+          PY
+          }
+
+          MODULES=()
+          if [[ -n "${MACOS_TEST_PART}" && "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            MODULE_LIST="${CI_TEMP_ROOT}/test-modules-part-${MACOS_TEST_PART}.txt"
+            select_modules "${MACOS_TEST_PART}" > "${MODULE_LIST}"
+            while IFS= read -r module; do
+              MODULES+=("${module}")
+            done < "${MODULE_LIST}"
+            if [[ "${#MODULES[@]}" -eq 0 ]]; then
+              echo "::error::no test module selected for part ${MACOS_TEST_PART}"
+              exit 1
+            fi
+            echo "macOS part ${MACOS_TEST_PART} of 2: ${#MODULES[@]} test modules"
+          fi
+          pytest -v -n auto -m "not slow and not gpu and not cloud_live and not assistant_live and not integration" \
             --basetemp="${CI_TEMP_ROOT}/pytest-main" \
             --timeout=120 --timeout-method=thread --durations=15 \
-            --cov=pixelart_creator --cov-branch --cov-report=xml --cov-report=term
+            --cov=pixelart_creator --cov-branch --cov-report=xml --cov-report=term \
+            ${MODULES[@]+"${MODULES[@]}"}
 
       - name: Print the font-cache measurements (font family chain, per-OS prints)
         if: ${{ !cancelled() && (success() || steps.glyph_coverage.outcome == 'failure') }}
@@ -1994,6 +2049,251 @@ jobs:
             echo "Removed: ${CI_TEMP_ROOT}"
           else
             echo "CI temp root already absent (nothing to remove): ${CI_TEMP_ROOT}"
+          fi
+
+  # ===========================================================================
+  # macOS tests, part 2 of 2.
+  #
+  # The whole suite no longer fits the job time limit on a macOS runner, and two
+  # steps of one job would share that limit. So the macOS matrix leg of
+  # `quality-gate` runs every other test module and this job runs the others, on
+  # a runner of its own, with the leg's checkout, Python, installation,
+  # environment and test options. It runs on pull_request only, as the leg does.
+  # It does not repeat the leg's gates; only tests run here. Coverage is gated
+  # on the Linux leg alone, from that leg's own report of the whole suite, so
+  # the two macOS reports are not combined.
+  # ===========================================================================
+  macos-tests-part-2:
+    name: macOS tests (part 2 of 2)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: macos-latest
+    # The same cap as `quality-gate`.
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # Full history, as in `quality-gate`: tests run `git diff` and
+          # `git merge-base` against earlier commits.
+          fetch-depth: 0
+
+      - name: Set up CI temp root (CI-PixelArtCreator)
+        # The same routing as `quality-gate`'s identically-named step.
+        run: |
+          CI_TEMP_ROOT="${RUNNER_TEMP}/CI-PixelArtCreator/ci-macos-tests-part-2"
+          rm -rf "${CI_TEMP_ROOT}"
+          mkdir -p "${CI_TEMP_ROOT}"
+          echo "CI_TEMP_ROOT=${CI_TEMP_ROOT}" >> "${GITHUB_ENV}"
+          echo "TMP=${CI_TEMP_ROOT}" >> "${GITHUB_ENV}"
+          echo "TEMP=${CI_TEMP_ROOT}" >> "${GITHUB_ENV}"
+          echo "TMPDIR=${CI_TEMP_ROOT}" >> "${GITHUB_ENV}"
+          echo "CI temp root for this leg: ${CI_TEMP_ROOT}"
+
+      - name: Set up Python (pinned via .python-version)
+        uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+          cache: pip
+
+      - name: Install project (runtime + dev) from manifest
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: The two macOS parts hold every test exactly once
+        # Collects (runs nothing) the whole suite, then each part, with the
+        # marker expression of the test steps, and compares the test ids. A test
+        # in neither part or in both, a part with no module, and a collection
+        # that fails or finds nothing all fail the job before any test runs.
+        env:
+          PIXELART_REQUIRE_FALLBACK_FONT: ${{ runner.os == 'Linux' && '1' || '' }}
+          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # select_modules PART: the sorted test modules under pytest's
+          # testpaths; the odd ones are part 1, the even ones part 2.
+          select_modules() {
+          python -I - "$1" <<'PY'
+          import pathlib
+          import sys
+          import tomllib
+
+          part = int(sys.argv[1])
+          with open("pyproject.toml", "rb") as handle:
+              roots = tomllib.load(handle)["tool"]["pytest"]["ini_options"]["testpaths"]
+          modules = sorted(
+              path.as_posix()
+              for root in roots
+              for path in pathlib.Path(root).rglob("test_*.py")
+          )
+          sys.stdout.reconfigure(newline="\n")
+          sys.stdout.write("".join(name + "\n" for name in modules[part - 1 :: 2]))
+          PY
+          }
+
+          CHECK_DIR="${CI_TEMP_ROOT}/parts-check"
+          rm -rf "${CHECK_DIR}"
+          mkdir -p "${CHECK_DIR}"
+
+          # collect OUTPUT [MODULE...]: no module collects the whole suite.
+          collect() {
+            local output="$1"
+            shift
+            pytest --collect-only -q --disable-warnings -p no:cacheprovider \
+              -m "not slow and not gpu and not cloud_live and not assistant_live and not integration" \
+              --basetemp="${CHECK_DIR}/pytest-collect" \
+              "$@" > "${output}" || { tail -n 40 "${output}"; return 1; }
+          }
+
+          collect "${CHECK_DIR}/whole.txt"
+          for PART in 1 2; do
+            select_modules "${PART}" > "${CHECK_DIR}/modules-${PART}.txt"
+            MODULES=()
+            while IFS= read -r module; do
+              MODULES+=("${module}")
+            done < "${CHECK_DIR}/modules-${PART}.txt"
+            if [[ "${#MODULES[@]}" -eq 0 ]]; then
+              echo "::error::no test module selected for part ${PART}"
+              exit 1
+            fi
+            echo "part ${PART} of 2: ${#MODULES[@]} test modules"
+            collect "${CHECK_DIR}/part-${PART}.txt" "${MODULES[@]}"
+          done
+
+          python -I - "${CHECK_DIR}/whole.txt" "${CHECK_DIR}/part-1.txt" "${CHECK_DIR}/part-2.txt" <<'PY'
+          import sys
+
+
+          def test_ids(path):
+              with open(path, encoding="utf-8", errors="replace") as handle:
+                  return [line.rstrip("\r\n") for line in handle if ".py::" in line]
+
+
+          whole, first, second = (test_ids(path) for path in sys.argv[1:4])
+          print(f"tests: whole suite {len(whole)}, part 1 {len(first)}, part 2 {len(second)}")
+          wrong = {
+              "in neither part": sorted(set(whole) - set(first) - set(second)),
+              "in both parts": sorted(set(first) & set(second)),
+              "in a part but not in the whole suite": sorted(
+                  (set(first) | set(second)) - set(whole)
+              ),
+          }
+          failed = not whole or len(first) + len(second) != len(whole)
+          for label, found in wrong.items():
+              print(f"{label}: {len(found)}")
+              for test_id in found[:20]:
+                  print(f"  {test_id}")
+              failed = failed or bool(found)
+          if failed:
+              print("::error::the two macOS parts do not hold every test exactly once")
+              sys.exit(1)
+          PY
+
+      - name: Tests (pytest, headless, parallel, with coverage XML), part 2 of 2
+        # The command of `quality-gate`'s test step, byte for byte; only
+        # MACOS_TEST_PART differs. Read that step's comment for the reasoning.
+        env:
+          PIXELART_REQUIRE_FALLBACK_FONT: ${{ runner.os == 'Linux' && '1' || '' }}
+          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MACOS_TEST_PART: "2"
+        run: |
+          # select_modules PART: the sorted test modules under pytest's
+          # testpaths; the odd ones are part 1, the even ones part 2.
+          select_modules() {
+          python -I - "$1" <<'PY'
+          import pathlib
+          import sys
+          import tomllib
+
+          part = int(sys.argv[1])
+          with open("pyproject.toml", "rb") as handle:
+              roots = tomllib.load(handle)["tool"]["pytest"]["ini_options"]["testpaths"]
+          modules = sorted(
+              path.as_posix()
+              for root in roots
+              for path in pathlib.Path(root).rglob("test_*.py")
+          )
+          sys.stdout.reconfigure(newline="\n")
+          sys.stdout.write("".join(name + "\n" for name in modules[part - 1 :: 2]))
+          PY
+          }
+
+          MODULES=()
+          if [[ -n "${MACOS_TEST_PART}" && "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            MODULE_LIST="${CI_TEMP_ROOT}/test-modules-part-${MACOS_TEST_PART}.txt"
+            select_modules "${MACOS_TEST_PART}" > "${MODULE_LIST}"
+            while IFS= read -r module; do
+              MODULES+=("${module}")
+            done < "${MODULE_LIST}"
+            if [[ "${#MODULES[@]}" -eq 0 ]]; then
+              echo "::error::no test module selected for part ${MACOS_TEST_PART}"
+              exit 1
+            fi
+            echo "macOS part ${MACOS_TEST_PART} of 2: ${#MODULES[@]} test modules"
+          fi
+          pytest -v -n auto -m "not slow and not gpu and not cloud_live and not assistant_live and not integration" \
+            --basetemp="${CI_TEMP_ROOT}/pytest-main" \
+            --timeout=120 --timeout-method=thread --durations=15 \
+            --cov=pixelart_creator --cov-branch --cov-report=xml --cov-report=term \
+            ${MODULES[@]+"${MODULES[@]}"}
+
+      - name: Clean up CI temp root (CI-PixelArtCreator)
+        # The same guard as `quality-gate`'s identically-named step.
+        if: always()
+        run: |
+          if [[ -z "${CI_TEMP_ROOT:-}" ]]; then
+            echo "::error::CI_TEMP_ROOT is not set; refusing to guess a path to delete."
+            exit 1
+          fi
+          case "${CI_TEMP_ROOT}" in
+            "${RUNNER_TEMP}"/CI-PixelArtCreator/*) ;;
+            *)
+              echo "::error::CI_TEMP_ROOT (${CI_TEMP_ROOT}) does not resolve under \${RUNNER_TEMP}/CI-PixelArtCreator/<name>; refusing to delete."
+              exit 1
+              ;;
+          esac
+          if [[ -d "${CI_TEMP_ROOT}" ]]; then
+            echo "Removing CI temp root: ${CI_TEMP_ROOT}"
+            rm -rf "${CI_TEMP_ROOT}"
+            echo "Removed: ${CI_TEMP_ROOT}"
+          else
+            echo "CI temp root already absent (nothing to remove): ${CI_TEMP_ROOT}"
+          fi
+
+  # ===========================================================================
+  # The required check for macOS.
+  #
+  # `main` requires a check named `quality-gate (macos-latest)`. The macOS work
+  # is now two jobs, so this short job carries that name on a pull_request and
+  # passes only when both ended in success. `always()` makes it run when either
+  # did not: a skipped required check would count as passed. The `quality-gate`
+  # result it reads covers the whole matrix, so a red Linux or Windows leg turns
+  # this check red too; the log prints both results. On every other trigger the
+  # job is skipped, and its name is then not the required one, so that skip can
+  # never stand for a macOS pass.
+  # ===========================================================================
+  macos-result:
+    name: ${{ github.event_name == 'pull_request' && 'quality-gate (macos-latest)' || 'macOS result (pull requests only)' }}
+    needs: [quality-gate, macos-tests-part-2]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Both macOS parts ended in success
+        env:
+          QUALITY_GATE_RESULT: ${{ needs.quality-gate.result }}
+          PART_2_RESULT: ${{ needs.macos-tests-part-2.result }}
+        run: |
+          echo "quality-gate matrix, which holds macOS part 1 of 2: ${QUALITY_GATE_RESULT}"
+          echo "macOS tests, part 2 of 2: ${PART_2_RESULT}"
+          if [[ "${QUALITY_GATE_RESULT}" != "success" || "${PART_2_RESULT}" != "success" ]]; then
+            echo "::error::quality-gate (macos-latest) passes only when both ended in success"
+            exit 1
           fi
 
   # ===========================================================================
