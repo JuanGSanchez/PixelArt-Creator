@@ -5855,8 +5855,22 @@ class Main_Window(QMainWindow):
         )
 
     def _on_autotile_toggled(self, enabled: bool) -> None:
-        """Enable/disable Blob-47 auto-tiling on the active layer (mode change)."""
-        self._tilemap_canvas.set_autotile_enabled(enabled)
+        """Switch Blob-47 auto-tiling on the active layer as one undo entry."""
+        record = self.active_tab()
+        if record is None:
+            return
+        command = self._tilemap_canvas.set_autotile_enabled(enabled)
+        if command is None:
+            return
+        record.stack.push(
+            TilemapCommand(
+                command,
+                self._tilemap_canvas.notify_autotile_changed,
+                self._tilemap_canvas.autotile_label(),
+                record_trace=self._branching_session.record_traces,
+                document=record.document,
+            )
+        )
 
     def _on_tilemap_tool_action(self) -> None:
         """Switch the active tilemap stamping tool (stamp / erase / fill)."""
