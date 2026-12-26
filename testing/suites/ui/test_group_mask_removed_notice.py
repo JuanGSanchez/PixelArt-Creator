@@ -22,6 +22,7 @@ theme when it is built, so the theme under test is applied again after it.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,9 +31,10 @@ from typing import Any, Callable, Iterator, List, Optional, Tuple
 import numpy as np
 import pytest
 from PySide6.QtCore import QMimeData, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QAccessible, QDropEvent
+from PySide6.QtGui import QAccessible, QDropEvent, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from pytestqt.exceptions import TimeoutError as QtBotTimeoutError
 
 from pixelart_creator.data import project_io as pio
 from pixelart_creator.logic.document import Document, LayerGroup
@@ -56,6 +58,12 @@ _WHITE = (255, 255, 255, 255)
 
 _TITLE_PROPERTY = "titleGivenByTheProduct"
 _WATCHDOG_MS = 8000
+
+# How long a box may take to close after Escape. The later click comes after
+# about 100 ms; the bound stays well under the watchdog's, so the watchdog cannot
+# be what closes the box during the wait.
+_ESCAPE_CLOSE_MS = 3000
+_ESCAPE_WAYS = ("escape", "delayed-escape")
 
 
 # --------------------------------------------------------------------------- #
@@ -175,6 +183,38 @@ def boxes(monkeypatch) -> Iterator[_Boxes]:
     timer.start()
     yield recorder
     timer.stop()
+
+
+def _answer_escape_later(monkeypatch) -> List[QMessageBox]:
+    """Make Escape on a one-button box click its button a moment after the key.
+
+    Qt answers Escape this way on macOS, with ``animateClick``. Patching it in
+    runs the same wait on every system. Returns the boxes answered this way.
+    """
+    answered: List[QMessageBox] = []
+    real_key_press = QMessageBox.keyPressEvent
+
+    def key_press(self: QMessageBox, event: Any) -> None:
+        if not event.matches(QKeySequence.StandardKey.Cancel):
+            real_key_press(self, event)
+            return
+        (button,) = self.buttons()
+        answered.append(self)
+        button.animateClick()
+
+    monkeypatch.setattr(QMessageBox, "keyPressEvent", key_press)
+    return answered
+
+
+def _press_escape(qtbot, box: QMessageBox) -> None:
+    """Send Escape and give the box ``_ESCAPE_CLOSE_MS`` to close.
+
+    The wait does not judge: the caller asserts that the box is closed, and one
+    that never closes is still on screen when the wait ends.
+    """
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    with contextlib.suppress(QtBotTimeoutError):
+        qtbot.waitUntil(lambda: not box.isVisible(), timeout=_ESCAPE_CLOSE_MS)
 
 
 def _act(qtbot, boxes: _Boxes, action: Callable[[], None]) -> List[BaseException]:
@@ -452,7 +492,7 @@ def test_the_window_and_the_data_layer_say_the_same_in_english(
     _assert_shown_once(boxes, escaped, expected)
 
 
-@pytest.mark.parametrize("how", ["escape", "close", "keyboard"])
+@pytest.mark.parametrize("how", [*_ESCAPE_WAYS, "close", "keyboard"])
 def test_the_notice_is_left_by_escape_close_or_its_button(
     how: str,
     qtbot,
@@ -462,15 +502,20 @@ def test_the_notice_is_left_by_escape_close_or_its_button(
     theme: str,
     tmp_path: Path,
 ):
-    """Each way closes the one notice and leaves the project open."""
+    """Each way closes the one notice and leaves the project open.
+
+    "delayed-escape" is Escape answered by a click that comes after the key.
+    """
     path, stored = _stale_file(tmp_path / "art.pixproj")
+    delayed = how == "delayed-escape"
+    later = _answer_escape_later(monkeypatch) if delayed else []
 
     def respond(box: QMessageBox, notice: _Notice) -> None:
         if how == "keyboard":
             _check_ok_button(qtbot, box, theme)
             return
-        if how == "escape":
-            QTest.keyClick(box, Qt.Key.Key_Escape)
+        if how in _ESCAPE_WAYS:
+            _press_escape(qtbot, box)
         else:
             box.close()
         assert not box.isVisible(), f"{how} did not close the notice"
@@ -480,6 +525,7 @@ def test_the_notice_is_left_by_escape_close_or_its_button(
     escaped = _open_by("menu", qtbot, window, boxes, monkeypatch, path)
 
     _assert_shown_once(boxes, escaped, _ONE)
+    assert len(later) == int(delayed), "Escape was not answered by a later click"
     _assert_opened_without_masks(window, stored, ("G",))
 
 

@@ -24,7 +24,7 @@ import pytest
 
 from pixelart_creator.data import json_text, project_io
 from pixelart_creator.data.project_io import ProjectIOError, load_project, save_project
-from pixelart_creator.logic.document import Document
+from pixelart_creator.logic.document import Document, Layer
 from pixelart_creator.logic.pixel_buffer import PixelBuffer
 
 #: Size of the file the previous good save left on disk, in every destructive test.
@@ -787,3 +787,267 @@ def test_serialising_and_deserialising_pay_for_no_check(monkeypatch):
         project_io.serialize(_refused_document())
 
     assert calls == []
+
+
+# --------------------------------------------------------------------------- #
+# after a save the folder shows the name written                               #
+# --------------------------------------------------------------------------- #
+#
+# Some file systems keep a file's old spelling when it is replaced under another
+# one; others take the new one, or hold two files. To put the first kind under
+# the save wherever the tests run, ``os.stat``, ``os.access`` and ``os.replace``
+# are made to act on the name the folder lists. Listing, renaming and writing
+# stay real. Some pairs of names used here differ in the ending only, others in
+# the rest of the name as well.
+
+
+def _project_under_name(folder: Path, name: str) -> bytes:
+    """Make a project the folder lists as ``name``; return its bytes."""
+    before = _previous_file(folder, "art.pixproj")
+    os.rename(folder / "art.pixproj", folder / name)
+    assert _names(folder) == [name], "set-up: the folder does not list the name"
+    return before
+
+
+def _keep_old_spelling(patch, folder: Path) -> list:
+    """Make ``folder`` keep a file's spelling when another letter case is asked.
+
+    Return the ``(asked name, name used)`` of every replace that was redirected.
+    """
+    real_listdir, real_stat = os.listdir, os.stat
+    real_access, real_replace = os.access, os.replace
+    redirected: list = []
+
+    def as_listed(path):
+        if isinstance(path, int):
+            return path
+        asked = Path(os.fsdecode(path))
+        if asked.parent != folder:
+            return path
+        names = real_listdir(folder)
+        if asked.name in names:
+            return path
+        for name in names:
+            if name.casefold() == asked.name.casefold():
+                return folder / name
+        return path
+
+    def stat_as_listed(path, *args, **kwargs):
+        return real_stat(as_listed(path), *args, **kwargs)
+
+    def access_as_listed(path, *args, **kwargs):
+        return real_access(as_listed(path), *args, **kwargs)
+
+    def replace_as_listed(source, destination, *args, **kwargs):
+        used = as_listed(destination)
+        if used is not destination:
+            redirected.append((Path(destination).name, used.name))
+        return real_replace(as_listed(source), used, *args, **kwargs)
+
+    patch.setattr(os, "stat", stat_as_listed)
+    patch.setattr(os, "access", access_as_listed)
+    patch.setattr(os, "replace", replace_as_listed)
+    return redirected
+
+
+def _record_renames(patch) -> list:
+    """Wrap ``os.rename``; return the ``(from name, to name)`` of every call."""
+    renames: list = []
+    real_rename = os.rename
+
+    def recording_rename(source, destination, *args, **kwargs):
+        renames.append((Path(source).name, Path(destination).name))
+        return real_rename(source, destination, *args, **kwargs)
+
+    patch.setattr(os, "rename", recording_rename)
+    return renames
+
+
+def _assert_opens_as_saved(path: Path, document: Document) -> None:
+    opened = load_project(path)
+    assert (opened.width, opened.height) == (document.width, document.height)
+    saved_layers = document.frames[0].layers
+    opened_layers = opened.frames[0].layers
+    assert [n.name for n in opened_layers] == [n.name for n in saved_layers]
+    for saved, loaded in zip(saved_layers, opened_layers):
+        assert isinstance(saved, Layer) and isinstance(loaded, Layer)
+        assert loaded.buffer == saved.buffer
+
+
+@pytest.mark.parametrize("old_name", ["art.PIXPROJ", "art.PixProj"])
+def test_folder_shows_the_suffix_in_lower_case_after_a_save(
+    tmp_path, monkeypatch, old_name
+):
+    """REQ-PSI-DATA-006: the folder shows the name that was written."""
+    _project_under_name(tmp_path, old_name)
+    document = _changed_document()
+
+    with monkeypatch.context() as patch:
+        redirected = _keep_old_spelling(patch, tmp_path)
+        written = save_project(document, tmp_path / old_name)
+
+    assert redirected == [("art.pixproj", old_name)], "the simulation was not used"
+    assert written == tmp_path / "art.pixproj"
+    assert written.name == "art.pixproj"
+    assert _names(tmp_path) == ["art.pixproj"]
+    _assert_opens_as_saved(written, document)
+
+
+def test_simulated_folder_keeps_the_old_spelling_on_a_plain_replace(
+    tmp_path, monkeypatch
+):
+    """Control for the simulation: without a change of name the old one stays."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "art.PIXPROJ").write_bytes(b"old")
+    incoming = tmp_path / "incoming.tmp"
+    incoming.write_bytes(b"new")
+
+    with monkeypatch.context() as patch:
+        redirected = _keep_old_spelling(patch, folder)
+        os.replace(incoming, folder / "art.pixproj")
+
+    assert redirected == [("art.pixproj", "art.PIXPROJ")]
+    assert _names(folder) == ["art.PIXPROJ"]
+    assert (folder / "art.PIXPROJ").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize(
+    "module, call",
+    [(os, "rename"), (os, "listdir"), (os.path, "samefile")],
+    ids=["rename", "listdir", "samefile"],
+)
+def test_save_completes_where_only_the_change_of_name_fails(
+    tmp_path, monkeypatch, module, call
+):
+    """REQ-PSI-DATA-006: a name that cannot be changed is no failed save."""
+    _project_under_name(tmp_path, "art.PIXPROJ")
+    document = _changed_document()
+
+    def refusing(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "refused")
+
+    with monkeypatch.context() as patch:
+        _keep_old_spelling(patch, tmp_path)
+        patch.setattr(module, call, refusing)
+        written = save_project(document, tmp_path / "art.PIXPROJ")
+
+    assert written == tmp_path / "art.pixproj"
+    assert written.name == "art.pixproj"
+    assert _names(tmp_path) == ["art.PIXPROJ"]
+    _assert_opens_as_saved(tmp_path / "art.PIXPROJ", document)
+
+
+def test_failed_save_keeps_the_file_and_its_earlier_name(tmp_path, monkeypatch):
+    """REQ-PSI-DATA-001, -006: no name is changed for a save that fails."""
+    before = _project_under_name(tmp_path, "art.PIXPROJ")
+    refusal = PermissionError(errno.EACCES, "in use by another process")
+
+    def refusing_replace(source, destination, *args, **kwargs):
+        raise refusal
+
+    with monkeypatch.context() as patch:
+        _keep_old_spelling(patch, tmp_path)
+        patch.setattr(os, "replace", refusing_replace)
+        renames = _record_renames(patch)
+        with pytest.raises(PermissionError) as info:
+            save_project(_changed_document(), tmp_path / "art.PIXPROJ")
+
+    assert info.value is refusal
+    assert renames == []
+    assert _names(tmp_path) == ["art.PIXPROJ"]
+    assert (tmp_path / "art.PIXPROJ").read_bytes() == before
+
+
+def test_no_name_is_changed_where_the_folder_holds_both_names(
+    tmp_path, monkeypatch, record_property
+):
+    """REQ-PSI-DATA-006: the name written is there already, beside the other one.
+
+    Two hard links are made where the folder can hold both names. Where it cannot,
+    the listing that names both is supplied, which shows only that the writer acts
+    on the listing.
+    """
+    before = _project_under_name(tmp_path, "art.PIXPROJ")
+    other, named = tmp_path / "art.PIXPROJ", tmp_path / "art.pixproj"
+    document = _changed_document()
+    try:
+        os.link(other, named)
+        real_links = True
+    except OSError:
+        real_links = False
+    record_property("both_names", "hard links" if real_links else "given listing")
+
+    with monkeypatch.context() as patch:
+        if not real_links:
+            real_listdir = os.listdir
+
+            def listing_both(path="."):
+                if Path(path) == tmp_path:
+                    return [other.name, named.name]
+                return real_listdir(path)
+
+            patch.setattr(os, "listdir", listing_both)
+        renames = _record_renames(patch)
+        written = save_project(document, named)
+
+    assert renames == []
+    assert written == named
+    _assert_opens_as_saved(named, document)
+    if real_links:
+        assert _names(tmp_path) == [other.name, named.name]
+        assert other.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "old_name, asked_name, written_name",
+    [
+        ("art.pixproj", "ART.pixproj", "ART.pixproj"),
+        ("Art.PIXPROJ", "aRT.PixProj", "aRT.pixproj"),
+    ],
+    ids=["name", "name-and-ending"],
+)
+def test_folder_shows_the_whole_name_written_after_a_save(
+    tmp_path, monkeypatch, old_name, asked_name, written_name
+):
+    """REQ-PSI-DATA-006: the folder shows the whole name that was written."""
+    _project_under_name(tmp_path, old_name)
+    document = _changed_document()
+
+    with monkeypatch.context() as patch:
+        redirected = _keep_old_spelling(patch, tmp_path)
+        written = save_project(document, tmp_path / asked_name)
+
+    assert redirected == [(written_name, old_name)], "the simulation was not used"
+    assert written == tmp_path / written_name
+    assert written.name == written_name
+    assert _names(tmp_path) == [written_name]
+    _assert_opens_as_saved(written, document)
+
+
+def test_another_file_equal_but_for_letter_case_is_not_renamed(tmp_path, monkeypatch):
+    """REQ-PSI-DATA-006: a listed name that is another file keeps its name.
+
+    No real folder lists the other letter case and not the name just written for
+    two different files, so both the listing and the answer of
+    ``os.path.samefile`` that the two are different files are supplied. The test
+    shows only that the answer is obeyed.
+    """
+    document = _changed_document()
+    real_listdir = os.listdir
+
+    def listing_the_other(path="."):
+        if Path(path) == tmp_path:
+            return ["art.pixproj"]
+        return real_listdir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "listdir", listing_the_other)
+        patch.setattr(os.path, "samefile", lambda first, second: False)
+        renames = _record_renames(patch)
+        written = save_project(document, tmp_path / "ART.pixproj")
+
+    assert renames == []
+    assert written == tmp_path / "ART.pixproj"
+    assert _names(tmp_path) == ["ART.pixproj"]
+    _assert_opens_as_saved(written, document)

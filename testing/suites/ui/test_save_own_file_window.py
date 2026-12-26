@@ -7,6 +7,9 @@ Each situation is driven through the window's own actions:
   once, and the file chosen there is its file from then on;
 * a failed or cancelled save leaves the project's file and its tab's name as
   they were, and a file named in other letter case is written in lower case;
+* Save As under a name that differs from the stored one in letter case only
+  asks nothing where the two are one file, and the tab and the folder show the
+  name as typed;
 * a project file that was renamed, moved or deleted is written again under the
   same name, and an information message says so once;
 * a project file holds one line, the main line or one branch: when it holds
@@ -736,6 +739,47 @@ def test_where_the_two_names_are_one_file_save_asks_nothing(
     assert base._current_title(window) == "art.pixproj"
 
 
+def test_save_as_in_other_letter_case_shows_the_name_as_typed(
+    qtbot,
+    window: Main_Window,
+    boxes,
+    monkeypatch,
+    record_property,
+    tmp_path: Path,
+):
+    """Save As "ART.pixproj" over "art.pixproj": folder and tab show what was typed.
+
+    The open project is another one than the stored one. Where the system does
+    not tell the names apart, no prompt or message is shown and the folder lists
+    the one file as "ART.pixproj". Where it does, a hard link gives both names
+    to one file, and the folder's listing is not asserted.
+    """
+    linked = _tells_case_apart(tmp_path)
+    record_property("letter_case", "hard link" if linked else "real file")
+    folder = _empty_folder(tmp_path, "work")
+    stored = base._write_project(folder / "art.pixproj", _RED)
+    typed = folder / "ART.pixproj"
+    if linked:
+        os.link(stored, typed)
+    else:
+        assert _names_in(folder) == ["art.pixproj"]
+    assert os.path.samefile(stored, typed), "set-up: two files, not one"
+    _change(window)
+    assert not _holds_what_is_on_screen(typed, window), "set-up: the same project"
+    chooser = _Chooser(monkeypatch, typed)
+
+    escaped = _save_as(qtbot, boxes, window)
+
+    assert chooser.calls == 1, f"the file chooser opened {chooser.calls} times"
+    assert boxes.titles == [], f"{boxes.seen!r}"
+    assert not escaped, f"{escaped!r}"
+    assert _painted(typed) == [8]
+    assert _holds_what_is_on_screen(typed, window)
+    assert base._current_title(window) == "ART.pixproj"
+    if not linked:
+        assert _names_in(folder) == ["ART.pixproj"]
+
+
 # --------------------------------------------------------------------------- #
 # The project's file is gone                                                  #
 # --------------------------------------------------------------------------- #
@@ -759,7 +803,7 @@ def _press_tab_to_the_button(qtbot, box: QMessageBox, theme: str) -> None:
     QTest.keyClick(button, Qt.Key.Key_Space)
 
 
-@pytest.mark.parametrize("how", ["ok", "escape", "close", "keyboard"])
+@pytest.mark.parametrize("how", ["ok", *from_file._ESCAPE_WAYS, "close", "keyboard"])
 def test_save_writes_a_deleted_project_file_again_and_says_so(
     how: str,
     qtbot,
@@ -769,12 +813,17 @@ def test_save_writes_a_deleted_project_file_again_and_says_so(
     theme: str,
     tmp_path: Path,
 ):
-    """One information message, after the save; every way out ends the same."""
+    """One information message, after the save; every way out ends the same.
+
+    "delayed-escape" is Escape answered by a click that comes after the key.
+    """
     art = _open_changed(window, tmp_path / "art.pixproj")
     art.unlink()
     chooser = _Chooser(monkeypatch)
     shown: List[Tuple[Any, ...]] = []
     closed: List[bool] = []
+    delayed = how == "delayed-escape"
+    later = from_file._answer_escape_later(monkeypatch) if delayed else []
 
     def respond(box: QMessageBox, notice: Any) -> None:
         shown.append(
@@ -788,8 +837,8 @@ def test_save_writes_a_deleted_project_file_again_and_says_so(
         if how == "ok":
             (button,) = box.buttons()
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
-        elif how == "escape":
-            QTest.keyClick(box, Qt.Key.Key_Escape)
+        elif how in from_file._ESCAPE_WAYS:
+            from_file._press_escape(qtbot, box)
         elif how == "close":
             box.close()
         else:
@@ -805,6 +854,7 @@ def test_save_writes_a_deleted_project_file_again_and_says_so(
     _assert_saved_again(boxes, "art.pixproj")
     assert shown == [(QMessageBox.Icon.Information, [8], "art.pixproj", False)]
     assert closed == [True], f"{how} did not close the message"
+    assert len(later) == int(delayed), "Escape was not answered by a later click"
     assert not escaped, f"{escaped!r}"
     assert _painted(art) == [8]
     assert base._current_title(window) == "art.pixproj"

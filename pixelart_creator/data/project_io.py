@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import math
+import os
 import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -390,6 +391,11 @@ def save_project(
     disk have been read back and accepted by the loader
     (``REQ-PSI-DATA-001``, ``REQ-PSI-DATA-002``).
 
+    The folder shows the name written afterwards, also where it listed the
+    same file in other letter case, anywhere in the name
+    (``REQ-PSI-DATA-006``). A name that cannot be changed is no failure: the
+    project is saved and the folder goes on showing the earlier name.
+
     Returns:
         The file name that was saved, as :func:`project_file_path` gives it.
 
@@ -411,7 +417,35 @@ def save_project(
     except JsonTextError as exc:
         raise ProjectIOError(f"cannot write {target}: {exc}") from exc
     write_bytes_atomically(target, data, verify=_check_saved_file)
+    _show_name_written(target)
     return target
+
+
+def _show_name_written(target: Path) -> None:
+    """Make the folder show the name of the file just written.
+
+    A file system that does not tell letter case apart may keep the name the
+    file had before it was replaced. A listed name that is another file is left
+    alone.
+
+    Args:
+        target: The file the project has just been written to.
+    """
+    folder = target.parent
+    try:
+        listed = os.listdir(folder)
+        if target.name in listed:
+            return
+        for name in listed:
+            if name.casefold() != target.name.casefold():
+                continue
+            if os.path.samefile(folder / name, target):
+                os.rename(folder / name, target)
+                return
+    except OSError:
+        # The project is already saved whole, so this is not a failed save:
+        # the folder goes on showing the earlier name.
+        pass
 
 
 def project_file_path(path: Union[str, Path]) -> Path:
