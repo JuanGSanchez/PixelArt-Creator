@@ -158,6 +158,8 @@ from pixelart_creator.logic.macro import Macro, Op
 from pixelart_creator.logic.palette import Palette, PaletteError
 from pixelart_creator.logic.palette_ops import (
     IndexedModeError,
+    TransparencyError,
+    TransparencyRefusal,
     make_cycle_command,
     make_swap_command,
 )
@@ -4051,7 +4053,9 @@ class Main_Window(QMainWindow):
         Colour mode is a document-wide authority (ADR-0008 D1/D5): the logic
         command flips every frame's buffer(s) **and** ``Document.mode`` together,
         collapsing each frame to a single indexed layer (D4 flatten-then-index).
-        Exactly one command is pushed onto the tab's undo stack.
+        Exactly one command is pushed onto the tab's undo stack. A conversion
+        that cannot keep transparency is refused: the user is told why and
+        nothing changes.
         """
         record = self.active_tab()
         if record is None:
@@ -4059,6 +4063,23 @@ class Main_Window(QMainWindow):
         palette = record.document.palette
         try:
             command = record.document.make_convert_to_indexed_command(palette)
+        except TransparencyError as exc:
+            failure_messages.log_failure(exc)
+            # The reason picks the sentence; the exception's text is never shown.
+            if exc.reason is TransparencyRefusal.NO_TRANSPARENT_ENTRY:
+                message = self.tr(
+                    "The document has fully transparent pixels, but the palette is "
+                    "full and has no fully transparent colour. Remove one colour "
+                    "from the palette, then convert again."
+                )
+            else:
+                message = self.tr(
+                    "The document has visible pixels, but the palette has no visible "
+                    "colour. Add a colour that is not fully transparent to the "
+                    "palette, then convert again."
+                )
+            QMessageBox.warning(self, self.tr("Convert to Indexed"), message)
+            return
         except (DocumentError, IndexedModeError, PaletteError) as exc:
             QMessageBox.warning(
                 self,
@@ -4125,7 +4146,9 @@ class Main_Window(QMainWindow):
         - ``layer_panel.rebuild`` repopulates the tree so the panel collapses to one
           layer on →indexed and re-expands the multi-layer tree on undo→RGBA;
         - the selection is dropped (indices/structure changed) and the mode
-          indicator + convert-action states refresh.
+          indicator + convert-action states refresh;
+        - every palette surface is re-read, because a conversion may append a
+          palette entry and its undo removes it.
 
         Runs on apply, undo and redo so the UI always mirrors ``Document.mode``.
         """
@@ -4135,6 +4158,8 @@ class Main_Window(QMainWindow):
             self._layer_panel.rebuild()
             record.view.clear_selection()
             self._refresh_mode_ui()
+            self._palette_editor.refresh()
+            self._on_palette_edited()
 
         return rebind
 

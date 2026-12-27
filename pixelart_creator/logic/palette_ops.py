@@ -9,10 +9,13 @@
   through a caller-supplied mapping.
 * :func:`to_indexed` / :func:`to_rgba` convert a buffer between RGBA and indexed
   storage against a :class:`~pixelart_creator.logic.palette.Palette` — the logic
-  half of the indexed-mode workflow (REQ-P3-UI-014). The pairing is **lossy to
-  the palette**: ``to_rgba(to_indexed(rgba, pal), pal)`` reproduces the
-  *palette-quantised* image (its colour set ⊆ ``pal``), never the original RGBA,
-  because :func:`to_indexed` snaps each pixel to its nearest palette colour.
+  half of the indexed-mode workflow (REQ-P3-UI-014). Transparency is kept
+  (REQ-P3-LOGIC-018, -019; ADR-0077): an alpha-0 pixel takes the lowest-index
+  alpha-0 entry and every other pixel the nearest entry whose alpha is above 0.
+  Colours are otherwise quantised: ``to_rgba(to_indexed(rgba, pal), pal)``
+  reproduces the *palette-quantised* image (its colour set ⊆ ``pal``), not the
+  original RGBA. :func:`to_indexed` refuses a buffer it cannot index by that
+  rule with a :class:`TransparencyError` (REQ-P3-LOGIC-020).
 * :func:`make_cycle_command` / :func:`make_swap_command` capture an application as
   a reversible :class:`~pixelart_creator.logic.history.PixelEdit`, returned
   **unapplied** so ``ui/commands.py`` wraps each as one ``QUndoCommand``
@@ -23,12 +26,13 @@
   / :meth:`~pixelart_creator.logic.document.Document.make_convert_to_rgba_command`,
   which call the pure :func:`to_indexed` / :func:`to_rgba` functions below.
 
-REQ-P3-LOGIC-013, -014; REQ-P3-UI-014 (logic support).
+REQ-P3-LOGIC-013, -014, -018, -019, -020; REQ-P3-UI-014 (logic support).
 """
 
 from __future__ import annotations
 
-from typing import List, Mapping, Optional
+from enum import Enum
+from typing import List, Mapping, Optional, Sequence
 
 import numpy as np
 import numpy.typing as npt
@@ -43,6 +47,8 @@ from pixelart_creator.logic.selection import SelectionMask
 
 __all__ = [
     "IndexedModeError",
+    "TransparencyRefusal",
+    "TransparencyError",
     "cycle_palette",
     "swap_indices",
     "remap_colors",
@@ -59,6 +65,30 @@ _INDEX_METRICS = ("distance_sq", "ciede2000")
 
 class IndexedModeError(ValueError):
     """Raised on an invalid buffer mode or metric for indexed-mode conversion."""
+
+
+class TransparencyRefusal(Enum):
+    """Why a conversion to indexed colour cannot keep the transparency rule."""
+
+    #: A pixel has alpha 0 and no palette entry has alpha 0. From the document's
+    #: conversion this also means the palette is full, so none can be appended.
+    NO_TRANSPARENT_ENTRY = "no_transparent_entry"
+    #: A pixel has alpha above 0 and no palette entry has alpha above 0 (an
+    #: empty palette included).
+    NO_VISIBLE_ENTRY = "no_visible_entry"
+
+
+class TransparencyError(IndexedModeError):
+    """Raised when indexing would turn transparent visible, or the reverse.
+
+    Attributes:
+        reason: The :class:`TransparencyRefusal` naming which entry is missing.
+    """
+
+    def __init__(self, reason: TransparencyRefusal) -> None:
+        """Create the refusal for ``reason``."""
+        super().__init__(f"cannot keep transparency: {reason.value}")
+        self.reason = reason
 
 
 def _check_range(palette: Palette, start: int, end: int) -> int:
@@ -229,6 +259,11 @@ def make_swap_command(
 # -- indexed-mode conversion (REQ-P3-UI-014 logic support) --------------------
 
 
+def _transparent_index(colors: Sequence[RGBA]) -> Optional[int]:
+    """Return the lowest index of an alpha-0 colour, or ``None``."""
+    return next((i for i, color in enumerate(colors) if color[3] == 0), None)
+
+
 def _nearest_index_map(
     unique: npt.NDArray[np.int64], pal: npt.NDArray[np.int64]
 ) -> npt.NDArray[np.intp]:
@@ -254,22 +289,25 @@ def to_indexed(
 ) -> PixelBuffer:
     """Return an INDEXED copy of an RGBA ``buffer`` mapped onto ``palette``.
 
-    Each pixel becomes the index of its nearest palette colour — by squared RGBA
-    distance (``'distance_sq'``, the fast default matching
+    A pixel of alpha 0 becomes the lowest-index alpha-0 entry. Every other
+    pixel becomes the index of the nearest entry whose alpha is above 0 — by
+    squared RGBA distance (``'distance_sq'``, the fast default matching
     :meth:`Palette.nearest_index`) or perceptual ΔE00 (``'ciede2000'``, opt-in,
     delegating to :mod:`~pixelart_creator.logic.perceptual`, CL-10/CL-11). Ties
     resolve to the lower index (deterministic, P2). Vectorised over the buffer's
-    unique colours (F7).
+    unique colours (F7). ``palette`` is never changed
+    (REQ-P3-LOGIC-018, -019; ADR-0077).
 
     This is the RGBA→indexed half of the indexed-mode workflow (REQ-P3-UI-014);
-    :func:`to_rgba` is its palette-lookup inverse. The pairing is **lossy to the
-    palette**: ``to_rgba(to_indexed(rgba, pal), pal)`` reproduces the
-    palette-quantised image (colour set ⊆ ``pal``), not the original RGBA (see
-    the module docstring). Because ``palette`` holds at most ``MAX_PALETTE_SIZE``
+    :func:`to_rgba` is its palette-lookup inverse.
+    ``to_rgba(to_indexed(rgba, pal), pal)`` reproduces the palette-quantised
+    image (colour set ⊆ ``pal``), not the original RGBA (see the module
+    docstring). Because ``palette`` holds at most ``MAX_PALETTE_SIZE``
     (256) colours, the resulting indices always fit ``uint8``.
 
     Raises:
         IndexedModeError: If ``buffer`` is not RGBA or ``metric`` is unknown.
+        TransparencyError: If a pixel has no entry it may use.
         PaletteError: If ``palette`` is empty.
     """
     if buffer.mode is not ColorMode.RGBA:
@@ -283,20 +321,37 @@ def to_indexed(
         raise PaletteError("cannot index against an empty palette")
 
     unique, inverse = unique_rgba_inverse(buffer.data.reshape(-1, 4))
-    if metric == "distance_sq":
-        uniq_idx = _nearest_index_map(
-            unique.astype(np.int64), np.asarray(colors, dtype=np.int64)
-        )
-    else:
-        uniq_idx = np.array(
-            [
-                perceptual.nearest_index_perceptual(
-                    palette, (int(c[0]), int(c[1]), int(c[2]), int(c[3]))
-                )
-                for c in unique
-            ],
-            dtype=np.intp,
-        )
+    visible = unique[:, 3] != 0
+    transparent = _transparent_index(colors)
+    # Restricted before any distance is taken; ascending, so ties still resolve
+    # to the lower palette index.
+    candidates = [i for i, color in enumerate(colors) if color[3]]
+    if transparent is None and not visible.all():
+        raise TransparencyError(TransparencyRefusal.NO_TRANSPARENT_ENTRY)
+    if not candidates and visible.any():
+        raise TransparencyError(TransparencyRefusal.NO_VISIBLE_ENTRY)
+
+    uniq_idx = np.zeros(unique.shape[0], dtype=np.intp)
+    if transparent is not None:
+        uniq_idx[~visible] = transparent
+    if visible.any():
+        usable = [colors[i] for i in candidates]
+        if metric == "distance_sq":
+            nearest = _nearest_index_map(
+                unique[visible].astype(np.int64), np.asarray(usable, dtype=np.int64)
+            )
+        else:
+            usable_palette = Palette(usable)
+            nearest = np.array(
+                [
+                    perceptual.nearest_index_perceptual(
+                        usable_palette, (int(c[0]), int(c[1]), int(c[2]), int(c[3]))
+                    )
+                    for c in unique[visible]
+                ],
+                dtype=np.intp,
+            )
+        uniq_idx[visible] = np.asarray(candidates, dtype=np.intp)[nearest]
     indices = uniq_idx[inverse.reshape(-1)]
     out = PixelBuffer(buffer.width, buffer.height, ColorMode.INDEXED)
     out.data[:, :] = indices.reshape(buffer.height, buffer.width).astype(np.uint8)

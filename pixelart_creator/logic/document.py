@@ -34,7 +34,7 @@ from pixelart_creator.logic.animation import (
     validate_tag_range,
 )
 from pixelart_creator.logic.blend import BlendMode, composite_stack
-from pixelart_creator.logic.color import ColorError, from_hex
+from pixelart_creator.logic.color import RGBA, TRANSPARENT, ColorError, from_hex
 from pixelart_creator.logic.constants import (
     DEFAULT_DOCUMENT_PPI,
     DEFAULT_FRAME_DURATION_MS,
@@ -42,6 +42,7 @@ from pixelart_creator.logic.constants import (
     MAX_FRAMES,
     MAX_GROUP_NESTING_DEPTH,
     MAX_LAYERS_PER_FRAME,
+    MAX_PALETTE_SIZE,
 )
 from pixelart_creator.logic.edit_trace import (
     EditTrace,
@@ -1944,52 +1945,77 @@ class Document:
         never observe a mixed-mode state (D1/D2). Pixel conversion is delegated to
         :func:`pixelart_creator.logic.palette_ops.to_indexed`.
 
-        Per frame (enforcing the invariant *INDEXED frame = exactly one indexed
-        layer*):
+        Every frame, one with a single layer too, is first flattened with
+        :func:`pixelart_creator.logic.blend.composite_stack`, the function the
+        canvas uses, so visibility, opacity, masks and smart sources are part of
+        what is indexed (ADR-0077). Frames are flattened and indexed one at a
+        time, so no more than one flattened frame is held, however many frames
+        there are.
 
-        - a **single leaf layer** is indexed in place (its buffer only), preserving
-          its pixels exactly;
-        - a **multi-layer / grouped** frame is **flattened** with
-          :func:`pixelart_creator.logic.blend.composite_stack` to one RGBA buffer,
-          then that flat buffer is indexed (D4 flatten-then-index).
+        An alpha-0 pixel takes an alpha-0 entry and every other pixel an entry
+        whose alpha is above 0 (REQ-P3-LOGIC-018, -019). One palette decision
+        serves all frames. If ``palette`` has no alpha-0 entry and has room, the
+        frames are indexed against a copy with one added at its end, which
+        changes no visible pixel's index; that entry is kept for ``palette``
+        only if some frame has an alpha-0 pixel.
 
         The result replaces each frame's whole ``layers`` list with a single
-        :class:`Layer`. ``execute`` snapshots each ``frame.layers`` list reference
-        and the prior ``Document.mode`` and swaps the lists wholesale — the original
-        nodes are **never mutated** — so ``undo`` restores the full original tree
-        (multi-layer RGBA, groups/masks/opacity/blend/references intact) exactly and
-        ``apply ∘ undo = identity`` (REQ-P3-LOGIC-017). Returned **unapplied** for
-        ``ui/commands.py`` to wrap as one ``QUndoCommand``.
+        :class:`Layer` that keeps only the name of the frame's top node; its
+        other attributes are the defaults, their effect being in its pixels
+        already. ``execute`` swaps the lists, the mode and the entries of
+        ``palette`` (in place, so it stays the same object). The original nodes
+        are **never mutated**, so ``undo`` restores the full tree, the mode and
+        the palette exactly and ``apply ∘ undo = identity``
+        (REQ-P3-LOGIC-017, -021). Returned **unapplied** for ``ui/commands.py``
+        to wrap as one ``QUndoCommand``; building it changes nothing.
+
+        Args:
+            palette: The palette to index against — the document's own.
+            metric: The colour distance, as for
+                :func:`pixelart_creator.logic.palette_ops.to_indexed`.
 
         Raises:
             DocumentError: If the document is not currently RGBA.
-            IndexedModeError: If a source buffer is not RGBA or ``metric`` is
-                unknown.
-            PaletteError: If ``palette`` is empty.
+            TransparencyError: If the palette cannot keep the transparency rule;
+                its ``reason`` says why
+                (:class:`pixelart_creator.logic.palette_ops.TransparencyError`).
+            IndexedModeError: If ``metric`` is unknown.
         """
         if self.mode is not ColorMode.RGBA:
             raise DocumentError(
                 "convert-to-indexed requires an RGBA document, "
                 f"got {self.mode.value}"
             )
-        # Eager conversion so an invalid palette / metric / buffer raises at build
-        # time (mirrors the module's build-time validation pattern).
+        # Eager conversion so a refusal or an unknown metric raises at build time
+        # (mirrors the module's build-time validation pattern).
+        colors = palette.colors()
+        added: Optional[int] = None
+        if len(colors) < MAX_PALETTE_SIZE and all(color[3] for color in colors):
+            added = len(colors)
+        target = Palette(colors if added is None else colors + [TRANSPARENT])
+        added_used = False
         new_frame_layers: List[List["LayerNode"]] = []
         for frame in self.frames:
-            nodes = frame.layers
-            if len(nodes) == 1 and isinstance(nodes[0], Layer):
-                source = nodes[0]
-                indexed = palette_ops.to_indexed(source.buffer, palette, metric=metric)
-                name = source.name
-            else:
-                flat = composite_stack(nodes, self.width, self.height)
-                indexed = palette_ops.to_indexed(flat, palette, metric=metric)
-                name = nodes[-1].name if nodes else "Layer"
+            # The flattened frame is deliberately given no name here: it is freed
+            # when to_indexed returns, before the next frame is flattened.
+            indexed = palette_ops.to_indexed(
+                composite_stack(frame.layers, self.width, self.height),
+                target,
+                metric=metric,
+            )
+            # Only an alpha-0 pixel can have taken the added entry.
+            if added is not None and not added_used:
+                added_used = bool((indexed.data == added).any())
+            name = frame.layers[-1].name if frame.layers else "Layer"
             new_frame_layers.append([Layer(indexed, name)])
         for layers in new_frame_layers:
             self._assign_ids(layers)
         return self._make_mode_command(
-            new_frame_layers, ColorMode.INDEXED, "convert to indexed"
+            new_frame_layers,
+            ColorMode.INDEXED,
+            "convert to indexed",
+            palette,
+            colors + [TRANSPARENT] if added_used else colors,
         )
 
     def make_convert_to_rgba_command(self, palette: Palette) -> Command:
@@ -2000,9 +2026,9 @@ class Document:
         :func:`pixelart_creator.logic.palette_ops.to_rgba`, and ``Document.mode``
         flips to :data:`ColorMode.RGBA` in the same
         :class:`~pixelart_creator.logic.history.FunctionCommand`. ``undo`` restores
-        the indexed single-layer lists and ``mode = INDEXED`` exactly (list
-        references swapped wholesale, originals never mutated). Returned
-        **unapplied**.
+        the indexed single-layer lists, ``mode = INDEXED`` and the entries of
+        ``palette`` exactly (list references swapped wholesale, originals never
+        mutated; REQ-P3-LOGIC-021). Returned **unapplied**.
 
         Raises:
             DocumentError: If the document is not currently indexed.
@@ -2023,7 +2049,11 @@ class Document:
         for layers in new_frame_layers:
             self._assign_ids(layers)
         return self._make_mode_command(
-            new_frame_layers, ColorMode.RGBA, "convert to RGBA"
+            new_frame_layers,
+            ColorMode.RGBA,
+            "convert to RGBA",
+            palette,
+            palette.colors(),
         )
 
     def _make_mode_command(
@@ -2031,28 +2061,36 @@ class Document:
         new_frame_layers: List[List["LayerNode"]],
         new_mode: ColorMode,
         label: str,
+        palette: Palette,
+        new_colors: List[RGBA],
     ) -> Command:
         """Assemble the reversible whole-document mode swap (ADR-0008 D3/D4).
 
-        Snapshots each frame's current ``layers`` list reference and the prior
-        ``Document.mode``; on ``execute`` swaps in ``new_frame_layers`` and sets
-        ``new_mode``; on ``undo`` restores the saved lists and mode. Group caches
+        Snapshots each frame's current ``layers`` list reference, the prior
+        ``Document.mode`` and the entries of ``palette``; on ``execute`` swaps in
+        ``new_frame_layers``, sets ``new_mode`` and puts ``new_colors`` into
+        ``palette``; on ``undo`` restores all three. The palette is changed in
+        place (:meth:`~pixelart_creator.logic.palette.Palette.replace`), so
+        holders of the object see the change (ADR-0077). Group caches
         are dropped on **both** directions since the whole tree is replaced (D4).
         """
         saved_frame_layers = [frame.layers for frame in self.frames]
         saved_mode = self.mode
+        saved_colors = palette.colors()
         frames = self.frames
 
         def _do() -> None:
             for frame, new_layers in zip(frames, new_frame_layers):
                 frame.layers = new_layers
             self.mode = new_mode
+            palette.replace(new_colors)
 
         def _undo() -> None:
             for frame, old_layers in zip(frames, saved_frame_layers):
                 frame.layers = old_layers
                 _invalidate_all_caches(frame.layers)
             self.mode = saved_mode
+            palette.replace(saved_colors)
 
         return FunctionCommand(_do, _undo, label=label)
 
