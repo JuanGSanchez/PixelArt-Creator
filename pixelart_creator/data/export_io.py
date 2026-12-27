@@ -26,6 +26,7 @@ import hashlib
 from pathlib import Path
 from typing import List, Union
 
+from pixelart_creator.data.atomic_write import write_bytes_atomically
 from pixelart_creator.logic.export import (
     EnginePreset,
     ExportResult,
@@ -59,6 +60,19 @@ class ExportWriteError(ValueError):
     """Raised when an export artifact cannot be written (e.g. a bad preset)."""
 
 
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` whole or not at all.
+
+    A failure names ``path``, never the temporary file that stood in for it.
+    """
+    try:
+        write_bytes_atomically(path, data)
+    except OSError as exc:
+        if exc.errno is None:
+            raise
+        raise OSError(exc.errno, exc.strerror, str(path)) from exc
+
+
 # --------------------------------------------------------------------------- #
 # Byte / JSON writer (no re-encode — byte-reproducibility preserved)           #
 # --------------------------------------------------------------------------- #
@@ -71,7 +85,8 @@ def write_export(result: ExportResult, out_path: PathLike) -> None:
     re-encode or transformation that could add nondeterminism (REQ-P7-DATA-001).
     When ``result.metadata_json`` is present it is written to ``out_path`` with a
     ``.json`` suffix. Parent directories are created if missing. Paths use
-    :mod:`pathlib` (portable).
+    :mod:`pathlib` (portable). Each file is written whole or not at all, and an
+    older file survives a failed write; the two files are not one transaction.
 
     Raises:
         OSError: If the file(s) cannot be written (surfaced to the caller — the
@@ -82,10 +97,10 @@ def write_export(result: ExportResult, out_path: PathLike) -> None:
     target = Path(out_path)
     if target.parent and not target.parent.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(result.image_bytes)
+    _write_whole(target, result.image_bytes)
     if result.metadata_json is not None:
         json_path = target.with_suffix(".json")
-        json_path.write_text(result.metadata_json, encoding="utf-8")
+        _write_whole(json_path, result.metadata_json.encode("utf-8"))
 
 
 # --------------------------------------------------------------------------- #
@@ -116,17 +131,14 @@ def write_engine_preset(
         return
     if preset is EnginePreset.UNITY:
         path = Path(str(image_path) + ".meta")
-        # newline="\n": pin LF so the multi-line artifact is byte-identical on every
-        # OS (no Windows CRLF translation) — cross-OS determinism (REQ-P13-DATA-003).
-        path.write_text(_build_unity_meta(meta), encoding="utf-8", newline="\n")
+        # Encoded here, so the LF line ends reach the file on every OS (no Windows
+        # CRLF translation) — cross-OS determinism (REQ-P13-DATA-003).
+        _write_whole(path, _build_unity_meta(meta).encode("utf-8"))
         return
     if preset is EnginePreset.GODOT:
         path = Path(image_path).with_suffix(".tres")
-        path.write_text(
-            _build_godot_tres(meta, Path(image_path).name),
-            encoding="utf-8",
-            newline="\n",
-        )
+        tres = _build_godot_tres(meta, Path(image_path).name)
+        _write_whole(path, tres.encode("utf-8"))
         return
     raise ExportWriteError(f"unknown engine preset {preset!r}")
 

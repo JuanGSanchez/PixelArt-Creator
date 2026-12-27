@@ -2,8 +2,8 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Proposed** |
-| Date | 2026-12-26, revised 2026-12-27 |
+| Status | **Accepted** |
+| Date | 2026-12-26, revised and accepted 2026-12-27 |
 | Author | Architecture |
 | Feature | Colour and palette — transparency through Convert to Indexed (`REQ-P3-LOGIC-018` to `REQ-P3-LOGIC-022`, `REQ-P3-UI-014`) |
 | Grounded by | `REQ-P3-LOGIC-018` (an alpha-0 pixel stays transparent: reuse the lowest-index alpha-0 entry, else append one); `REQ-P3-LOGIC-019` (every other pixel goes to the nearest entry whose alpha is above 0; no dithering, no options dialog); `REQ-P3-LOGIC-020` (a conversion that cannot keep the rule is refused and changes nothing); `REQ-P3-LOGIC-021` (Undo restores the palette exactly); `REQ-P3-LOGIC-022` (transparency survives save, reopen and Convert to RGBA); `REQ-P3-LOGIC-017` (`apply ∘ undo = identity`); the project owner's rulings that only alpha 0 counts as transparent, and that a frame with one layer converts to what the canvas shows, also when that layer is hidden, partly see-through, masked or a smart layer; issue #76; Article I (layering) |

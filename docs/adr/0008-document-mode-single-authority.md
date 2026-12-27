@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Accepted** |
+| Status | **Accepted** — amended in part by ADR-0077 |
 | Date | 2026-07-02 |
 | Author | Architecture |
 | Feature | `phase-4-layer-canvas` (defect surfaced in QA review; root fix spans Phase-3↔Phase-4) |
