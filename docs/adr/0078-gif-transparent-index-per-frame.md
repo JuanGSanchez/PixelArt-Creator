@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Proposed** |
+| Status | **Accepted** |
 | Date | 2026-12-27 |
 | Author | Architecture |
 | Feature | Export — transparency and exact colours in GIF files (`REQ-P7-LOGIC-014`, `REQ-P7-LOGIC-015`, `REQ-P7-LOGIC-004`) |

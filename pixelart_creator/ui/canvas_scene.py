@@ -966,12 +966,6 @@ class CanvasScene(QGraphicsScene):
         self._live_timer.setInterval(FRAME_BUDGET_MS)
         self._live_timer.timeout.connect(self._flush_live_recomposite)
         self._live_pending = False
-        # Phase-12 Slice B (FU-16b / ADR-0034): the throttled per-tick action.
-        # Normally the D2 viewport recomposite (refresh_visible); during a live
-        # opacity drag it is REBOUND to the split-cache LOD preview and restored on
-        # commit/cancel. No new timer/thread — the shipped 16 ms _live_timer above
-        # drives it, so teardown is unchanged (the timer is already parent-owned).
-        self._live_recomposite_fn: Callable[[], None] = self.refresh_visible
         #: Drag-scoped opacity split-cache (None when no drag is live).
         self._opacity_drag: Optional[_OpacityDragCache] = None
         # Per-frame flattened-composite cache (FU-19 / ADR-0011): scrub and
@@ -2032,6 +2026,19 @@ class CanvasScene(QGraphicsScene):
         self._stale = self._stale.subtracted(visible_region)
         self._mark_tiled_dirty()
 
+    @property
+    def _live_recomposite_fn(self) -> Callable[[], None]:
+        """Return the throttled per-tick action for the current drag state.
+
+        The split-cache LOD preview while an opacity drag is live, the D2 viewport
+        recomposite (:meth:`refresh_visible`) otherwise. It is chosen at each
+        access and never stored: a scene that kept one of its own bound methods
+        would reference itself, and only the cyclic collector could then free it.
+        """
+        if self._opacity_drag is not None:
+            return self._preview_opacity_drag
+        return self.refresh_visible
+
     def refresh_visible_throttled(self) -> None:
         """Coalesce a live opacity-drag to at most one recomposite per frame (D3).
 
@@ -2041,7 +2048,8 @@ class CanvasScene(QGraphicsScene):
         per-tick action is :attr:`_live_recomposite_fn`: the D2
         :meth:`refresh_visible` normally, or the Phase-12 Slice-B split-cache LOD
         preview while an opacity drag is live (ADR-0034 §3.1 — same shipped timer,
-        rebound action). The authoritative final value still commits as exactly one
+        action chosen by the drag state). The authoritative final value still
+        commits as exactly one
         ``QUndoCommand`` on slider release, whose redo recomposites full-resolution
         + byte-exact (:meth:`refresh_visible`).
         """
@@ -2150,7 +2158,6 @@ class CanvasScene(QGraphicsScene):
         except BlendError:
             self._opacity_drag = None
             return False
-        self._live_recomposite_fn = self._preview_opacity_drag
         return True
 
     def _preview_opacity_drag(self) -> None:
@@ -2195,13 +2202,12 @@ class CanvasScene(QGraphicsScene):
         modes (the exact prefix substituted by its exact cache). This is **not** the
         ``above``-pre-flatten fast path (that can diverge ``<= 2`` LSB on
         partial-alpha content); the commit is a batch path, not asserted against the
-        16 ms budget. The drag cache is then discarded and the throttled action
-        restored to the naive path.
+        16 ms budget. The drag cache is discarded, so the throttled action is the
+        naive path again.
         """
         self._live_pending = False
         cache = self._opacity_drag
         self._opacity_drag = None
-        self._live_recomposite_fn = self.refresh_visible
         if self._composite is None or cache is None:
             return
         self.cancel_prewarm()
@@ -2239,15 +2245,15 @@ class CanvasScene(QGraphicsScene):
 
         Called on any op that invalidates the drag-scoped cache — a pixel edit, a
         structural / geometry op, a frame switch, or a pan/zoom that changes the
-        culled region. Restores the naive throttled action; the invalidating op does
-        its own recomposite and any subsequent commit falls back to the naive
-        byte-exact path. A cheap no-op when no drag is live.
+        culled region. With no cache the throttled action is the naive path again;
+        the invalidating op does its own recomposite and any subsequent commit
+        falls back to the naive byte-exact path. A cheap no-op when no drag is
+        live.
         """
         if self._opacity_drag is None:
             return
         self._opacity_drag = None
         self._live_pending = False
-        self._live_recomposite_fn = self.refresh_visible
 
     def invalidate_group_caches(self) -> None:
         """Drop the frame's LayerGroup flatten caches after a pixel edit (D4 hook).

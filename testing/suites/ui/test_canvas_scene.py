@@ -4,13 +4,20 @@ shared geometry seam (REQ-CSD-UI-005, canvas-scale-defects `spec.md` §4/§6).
 Scenarios SC-UI-001-1/-2, SC-UI-002-1/-2, SC-UI-003-1/-2, SC-UI-007-1/-2,
 SC-CSD-U005-1/-2. Each runs under both themes via the autouse ``theme``
 fixture.
+
+The last test pins the scene's lifetime (REQ-P12-UI-001): in no state of a live
+opacity drag may the scene hold itself.
 """
 
 from __future__ import annotations
 
+import gc
+import weakref
+
+import pytest
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QImage, QPainter, QTransform
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QGraphicsView
 
 from pixelart_creator.logic.constants import CHECKER_CELL_PX
 from pixelart_creator.logic.document import Document, iter_layers
@@ -426,3 +433,42 @@ def test_sc_csd_u005_2_geometry_matches_every_buffer_after_the_seam_runs(
     dims = _all_buffer_dims(document)
     assert all(d == (192, 256) for d in dims)
     assert document.width == 192 and document.height == 256
+
+
+# -- REQ-P12-UI-001: a dropped scene is freed at once ------------------------
+
+
+@pytest.mark.parametrize("dropped", ["new", "after_commit", "after_cancel", "during"])
+def test_req_p12_ui_001_a_dropped_scene_is_freed_at_once(make_scene, qtbot, dropped):
+    """REQ-P12-UI-001: the opacity drag leaves the scene free to die, in any state.
+
+    A scene that nothing refers to any more must go with its last reference and
+    not wait for the cyclic collector: that collector can run on another thread
+    while the window thread still delivers events to the scene. So the collector
+    is off here.
+
+    The view is a plain ``QGraphicsView``, which does not keep its scene alive.
+    A ``Canvas_View`` would: such a view holds itself, and its scene with it.
+    """
+    gc.disable()
+    try:
+        scene = make_scene(64, 64)
+        if dropped != "new":
+            view = QGraphicsView(scene)  # the drag needs a live viewport
+            qtbot.addWidget(view)
+            view.show()
+            assert scene.begin_opacity_drag([0])
+            scene.active_layer().opacity = 0.5
+            scene.refresh_visible_throttled()  # one preview tick
+            if dropped == "after_commit":
+                scene.refresh_visible()
+            elif dropped == "after_cancel":
+                scene.cancel_opacity_drag()
+        scene_ref = weakref.ref(scene)
+        del scene
+        # A bool, so that a failure report keeps no reference to the scene.
+        still_alive = scene_ref() is not None
+        assert not still_alive, "the dropped scene is still alive"
+    finally:
+        gc.enable()
+        gc.collect()  # on the window thread, whatever the outcome
