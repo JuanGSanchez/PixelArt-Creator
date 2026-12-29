@@ -1,11 +1,12 @@
-"""CI-matrix SHAPE test for the ``quality-gate``, macOS, Linux and
+"""CI-matrix SHAPE test for the ``quality-gate``, macOS, Linux, Windows and
 ``integration`` jobs
 (remediation register; a later change extended it to ``integration``, decision
 batch 2026-08-16; brought to the post-revert flat-matrix truth by the
 hosted-runner revert that landed as d7daaa3; brought to the event-conditional
 ``setup``-job truth by the trigger-scoping change of 2026-09-01, PR #39; brought
 to the two-part macOS truth when the macOS suite stopped fitting the job time
-limit, and to the two-part Linux truth when the Linux suite came close to it).
+limit, and to the two-part Linux and Windows truths when those suites came close
+to it).
 
 Placed under ``testing/suites/deploy/`` (moved from ``tests/deploy/`` on
 2026-08-30, see ADR-0065) -- an owned surface (ADR-0043 §1 covers
@@ -38,16 +39,23 @@ list (``ubuntu-latest``, ``windows-latest``, ``macos-latest``) on
 required-check-gated. The two installer and constraints jobs live in their own
 workflow files and are not asserted on here.
 
-On a pull request the macOS work is THREE jobs, and so is the Linux work:
+The work of each platform is THREE jobs:
 
-* the ``macos-latest`` and ``ubuntu-latest`` legs of ``quality-gate``, shown as
-  ``macOS gates and tests (part 1 of 2)`` and ``Linux gates and tests (part 1 of
-  2)``, which keep every step of the leg and run every other test module;
-* ``macos-tests-part-2`` and ``linux-tests-part-2``, which run the other modules
-  after checking that no test is left out of both parts or run in both;
-* ``macos-result`` and ``linux-result``, short jobs that carry the required names
-  ``quality-gate (macos-latest)`` and ``quality-gate (ubuntu-latest)``, need both
-  parts, run ``always()`` and pass only when both ended in success.
+* the ``macos-latest``, ``ubuntu-latest`` and ``windows-latest`` legs of
+  ``quality-gate``, shown as ``macOS gates and tests (part 1 of 2)``, ``Linux
+  gates and tests (part 1 of 2)`` and ``Windows gates and tests (part 1 of 2)``,
+  which keep every step of the leg and run every other test module;
+* ``macos-tests-part-2``, ``linux-tests-part-2`` and ``windows-tests-part-2``,
+  which run the other modules after checking that no test is left out of both
+  parts or run in both;
+* ``macos-result``, ``linux-result`` and ``windows-result``, short jobs that
+  carry the required names ``quality-gate (macos-latest)``, ``quality-gate
+  (ubuntu-latest)`` and ``quality-gate (windows-latest)``, need both parts, run
+  ``always()`` and pass only when both ended in success.
+
+The macOS and Linux jobs run on a pull request only. The Windows leg is the whole
+matrix on every other trigger, so the two other Windows jobs have no condition on
+the event and the Windows name has one producer, which runs, on all of them.
 
 ``linux-result`` also holds the client package's coverage gate: each Linux part
 hands over its raw coverage data, and the job joins exactly two sets and judges
@@ -58,8 +66,9 @@ the joined figure.
 ``integration (ubuntu-latest)`` BY EXACT STRING with no bypass, and a required
 check that is skipped counts as passed. So the load-bearing assertions are that
 each of those four names is produced by exactly one job on a pull request, that
-no other trigger produces the macOS or the Ubuntu name at all, and that the jobs
-carrying them cannot be skipped or pass while either half failed.
+no other trigger produces the macOS or the Ubuntu name at all, that the Windows
+name is produced by exactly one job that runs on every trigger, and that the
+jobs carrying them cannot be skipped or pass while either half failed.
 
 A static parse cannot ask GitHub to evaluate an expression. Expressions are
 evaluated with ``scripts/run_ci_locally.py``'s evaluator, which implements
@@ -111,8 +120,8 @@ EXPECTED_QUALITY_GATE_OS_LIST_OTHER_TRIGGERS = ["windows-latest"]
 # The per-leg ``timeout`` field the old ``include:``-shaped table used to
 # carry no longer exists (the flat matrix has no per-leg key to hang it on);
 # its replacement is this ONE job-level wall-clock cap, asserted separately
-# below so that coverage is not silently lost in the revert. The job that runs
-# the second macOS part carries the same cap.
+# below so that coverage is not silently lost in the revert. Each job that runs
+# a second part, and each result job, carries the same cap.
 EXPECTED_QUALITY_GATE_JOB_TIMEOUT_MINUTES = 150
 
 #: The check names ``main``'s ruleset requires, by exact string.
@@ -124,12 +133,15 @@ REQUIRED_CHECK_NAMES = (
 )
 MACOS_REQUIRED_NAME = "quality-gate (macos-latest)"
 LINUX_REQUIRED_NAME = "quality-gate (ubuntu-latest)"
-#: The required names that a result job carries, not a matrix leg.
+WINDOWS_REQUIRED_NAME = "quality-gate (windows-latest)"
+#: The required names that exist on a pull request only.
 RESULT_REQUIRED_NAMES = (LINUX_REQUIRED_NAME, MACOS_REQUIRED_NAME)
 MACOS_PART_1_NAME = "macOS gates and tests (part 1 of 2)"
 MACOS_PART_2_NAME = "macOS tests (part 2 of 2)"
 LINUX_PART_1_NAME = "Linux gates and tests (part 1 of 2)"
 LINUX_PART_2_NAME = "Linux tests (part 2 of 2)"
+WINDOWS_PART_1_NAME = "Windows gates and tests (part 1 of 2)"
+WINDOWS_PART_2_NAME = "Windows tests (part 2 of 2)"
 #: Every trigger of the workflow that is not ``pull_request``.
 OTHER_EVENTS = ("push", "workflow_dispatch")
 
@@ -137,12 +149,15 @@ MACOS_PART_2_JOB = "macos-tests-part-2"
 MACOS_RESULT_JOB = "macos-result"
 LINUX_PART_2_JOB = "linux-tests-part-2"
 LINUX_RESULT_JOB = "linux-result"
-PART_2_JOBS = (MACOS_PART_2_JOB, LINUX_PART_2_JOB)
+WINDOWS_PART_2_JOB = "windows-tests-part-2"
+WINDOWS_RESULT_JOB = "windows-result"
+PART_2_JOBS = (MACOS_PART_2_JOB, LINUX_PART_2_JOB, WINDOWS_PART_2_JOB)
 TEST_STEP = "Tests (pytest, headless, parallel, with coverage XML)"
 PART_2_TEST_STEP = TEST_STEP + ", part 2 of 2"
 COMPLETENESS_STEPS = {
     MACOS_PART_2_JOB: "The two macOS parts hold every test exactly once",
     LINUX_PART_2_JOB: "The two Linux parts hold every test exactly once",
+    WINDOWS_PART_2_JOB: "The two Windows parts hold every test exactly once",
 }
 #: ``(job, part number)`` of the two steps that hand over Linux coverage data.
 LINUX_UPLOADS = (("quality-gate", 1), (LINUX_PART_2_JOB, 2))
@@ -156,6 +171,10 @@ GATE_COMMAND = (
 )
 MARKERS = "not slow and not gpu and not cloud_live and not assistant_live"
 MARKER_EXPRESSION = MARKERS + " and not integration"
+#: The condition of the result jobs that exist on a pull request only, and of
+#: the one that runs on every trigger.
+ON_PULL_REQUEST = "${{ always() && github.event_name == 'pull_request' }}"
+ON_EVERY_EVENT = "${{ always() }}"
 #: Every result of a needed job that GitHub can report.
 JOB_RESULTS = ("success", "failure", "cancelled", "skipped")
 
@@ -258,14 +277,26 @@ def required_name_problems(doc: dict) -> list[str]:
                     f"{required!r} is named by {by} on {event}, where a skipped "
                     "job would count as a passed required check"
                 )
+    for event in ("pull_request", *OTHER_EVENTS):
+        by = [
+            (job_id, runs)
+            for name, job_id, runs in _check_names(doc, event)
+            if name == WINDOWS_REQUIRED_NAME
+        ]
+        if len(by) != 1 or not by[0][1]:
+            problems.append(
+                f"{WINDOWS_REQUIRED_NAME!r} must be produced by exactly one job "
+                f"that runs on {event}; (job, runs) found: {by}"
+            )
     return problems
 
 
-def _common_result_problems(job_id: str, job: dict, part_2_job: str) -> list[str]:
-    """What both result jobs must hold: they always run and need both parts."""
+def _common_result_problems(
+    job_id: str, job: dict, part_2_job: str, expected: str
+) -> list[str]:
+    """What every result job must hold: it always runs and needs both parts."""
     problems = []
     condition = " ".join(str(job.get("if")).split())
-    expected = "${{ always() && github.event_name == 'pull_request' }}"
     if condition != expected:
         problems.append(f"{job_id}: if is {condition!r}, not {expected!r}")
     needs = job.get("needs") or []
@@ -290,15 +321,42 @@ def _results_env(part_2_job: str) -> dict[str, str]:
 
 def result_job_problems(doc: dict) -> list[str]:
     """What is wrong with the job that reports the macOS required check."""
-    job = doc["jobs"].get(MACOS_RESULT_JOB)
+    return _one_step_result_problems(
+        doc, MACOS_RESULT_JOB, MACOS_PART_2_JOB, ON_PULL_REQUEST
+    )
+
+
+def _one_step_result_problems(
+    doc: dict, result_job: str, part_2_job: str, expected: str
+) -> list[str]:
+    """What is wrong with a result job that only reads the two results."""
+    job = doc["jobs"].get(result_job)
     if job is None:
-        return [f"there is no job {MACOS_RESULT_JOB!r}"]
-    problems = _common_result_problems(MACOS_RESULT_JOB, job, MACOS_PART_2_JOB)
+        return [f"there is no job {result_job!r}"]
+    problems = _common_result_problems(result_job, job, part_2_job, expected)
     steps = job.get("steps") or []
     if len(steps) != 1 or "if" in steps[0]:
-        problems.append(f"{MACOS_RESULT_JOB}: must hold one unconditional step")
-    elif steps[0].get("env") != _results_env(MACOS_PART_2_JOB):
-        problems.append(f"{MACOS_RESULT_JOB}: the step does not read both results")
+        problems.append(f"{result_job}: must hold one unconditional step")
+    elif steps[0].get("env") != _results_env(part_2_job):
+        problems.append(f"{result_job}: the step does not read both results")
+    return problems
+
+
+def windows_result_problems(doc: dict) -> list[str]:
+    """What is wrong with the job that reports the Windows required check, or
+    with a second part that would not run on every trigger the check runs on.
+    """
+    problems = _one_step_result_problems(
+        doc, WINDOWS_RESULT_JOB, WINDOWS_PART_2_JOB, ON_EVERY_EVENT
+    )
+    part_2 = doc["jobs"].get(WINDOWS_PART_2_JOB)
+    if part_2 is None:
+        problems.append(f"there is no job {WINDOWS_PART_2_JOB!r}")
+    elif "if" in part_2 or "needs" in part_2:
+        problems.append(
+            f"{WINDOWS_PART_2_JOB}: has a condition or a dependency, so it may "
+            "not run on every trigger"
+        )
     return problems
 
 
@@ -341,7 +399,9 @@ def linux_result_problems(doc: dict) -> list[str]:
     job = doc["jobs"].get(LINUX_RESULT_JOB)
     if job is None:
         return [f"there is no job {LINUX_RESULT_JOB!r}"]
-    problems = _common_result_problems(LINUX_RESULT_JOB, job, LINUX_PART_2_JOB)
+    problems = _common_result_problems(
+        LINUX_RESULT_JOB, job, LINUX_PART_2_JOB, ON_PULL_REQUEST
+    )
     steps = job.get("steps") or []
     named = {step.get("name"): step for step in steps}
 
@@ -481,9 +541,9 @@ def test_quality_gate_and_integration_name_templates_render_pinned_check_names()
     rename of a job's ``name:`` template, or a change to how
     ``${{ matrix.os }}`` is substituted into it, would silently block every
     future pull request from merging forever (the PR that fixed the naming
-    would itself be unable to merge). The Windows name is a matrix leg of
-    ``quality-gate``; the Ubuntu and macOS legs carry the names of their parts,
-    and their required names belong to ``linux-result`` and ``macos-result``."""
+    would itself be unable to merge). Every leg of ``quality-gate`` carries the
+    name of its part; the three required names belong to ``linux-result``,
+    ``windows-result`` and ``macos-result``."""
     data = _load_ci_yaml()
 
     template = data["jobs"]["quality-gate"]["name"]
@@ -493,12 +553,15 @@ def test_quality_gate_and_integration_name_templates_render_pinned_check_names()
     }
     assert rendered == {
         "ubuntu-latest": LINUX_PART_1_NAME,
-        "windows-latest": "quality-gate (windows-latest)",
+        "windows-latest": WINDOWS_PART_1_NAME,
         "macos-latest": MACOS_PART_1_NAME,
     }
-    assert _render_name(template, "push", "windows-latest") == (
-        "quality-gate (windows-latest)"
-    )
+    for event in OTHER_EVENTS:
+        assert _render_name(template, event, "windows-latest") == (WINDOWS_PART_1_NAME)
+    assert data["jobs"][WINDOWS_PART_2_JOB]["name"] == WINDOWS_PART_2_NAME
+    windows_name = data["jobs"][WINDOWS_RESULT_JOB]["name"]
+    for event in ("pull_request", *OTHER_EVENTS):
+        assert _render_name(windows_name, event, "") == WINDOWS_REQUIRED_NAME
     assert data["jobs"][MACOS_PART_2_JOB]["name"] == MACOS_PART_2_NAME
     assert data["jobs"][LINUX_PART_2_JOB]["name"] == LINUX_PART_2_NAME
     for job_id, required in (
@@ -527,6 +590,10 @@ def test_the_macos_required_check_needs_both_parts_and_always_runs():
 
 def test_the_ubuntu_required_check_needs_both_parts_and_gates_coverage():
     assert linux_result_problems(_load_ci_yaml()) == []
+
+
+def test_the_windows_required_check_needs_both_parts_on_every_event():
+    assert windows_result_problems(_load_ci_yaml()) == []
 
 
 def _drop_always(doc: dict, result_job: str, part_2_job: str) -> None:
@@ -575,6 +642,89 @@ def test_a_ubuntu_check_that_could_pass_wrongly_is_reported(plant):
     doc = copy.deepcopy(_load_ci_yaml())
     plant(doc, LINUX_RESULT_JOB, LINUX_PART_2_JOB)
     assert linux_result_problems(doc) != []
+
+
+@pytest.mark.parametrize("plant", SHARED_PLANTS, ids=lambda f: f.__name__.lstrip("_"))
+def test_a_windows_check_that_could_pass_wrongly_is_reported(plant):
+    doc = copy.deepcopy(_load_ci_yaml())
+    plant(doc, WINDOWS_RESULT_JOB, WINDOWS_PART_2_JOB)
+    assert windows_result_problems(doc) != []
+
+
+def _always_removed(doc: dict) -> None:
+    del doc["jobs"][WINDOWS_RESULT_JOB]["if"]
+
+
+def _part_2_removed_from_needs(doc: dict) -> None:
+    doc["jobs"][WINDOWS_RESULT_JOB]["needs"] = ["quality-gate"]
+
+
+def _event_condition_on_part_2(doc: dict) -> None:
+    condition = "${{ github.event_name == 'pull_request' }}"
+    doc["jobs"][WINDOWS_PART_2_JOB]["if"] = condition
+
+
+def _event_condition_on_the_short_job(doc: dict) -> None:
+    doc["jobs"][WINDOWS_RESULT_JOB]["if"] = ON_PULL_REQUEST
+
+
+def _part_2_removed(doc: dict) -> None:
+    del doc["jobs"][WINDOWS_PART_2_JOB]
+
+
+@pytest.mark.parametrize(
+    "plant",
+    [
+        _always_removed,
+        _part_2_removed_from_needs,
+        _event_condition_on_part_2,
+        _event_condition_on_the_short_job,
+        _part_2_removed,
+    ],
+    ids=lambda f: f.__name__.lstrip("_"),
+)
+def test_a_windows_division_that_could_skip_is_reported(plant):
+    doc = copy.deepcopy(_load_ci_yaml())
+    plant(doc)
+    assert windows_result_problems(doc) != []
+
+
+def _windows_leg_takes_the_name_back(doc: dict) -> None:
+    job = doc["jobs"]["quality-gate"]
+    old = "'Windows gates and tests (part 1 of 2)'"
+    assert job["name"].count(old) == 1
+    job["name"] = job["name"].replace(old, "format('quality-gate ({0})', matrix.os)")
+
+
+def _windows_result_job_removed(doc: dict) -> None:
+    del doc["jobs"][WINDOWS_RESULT_JOB]
+
+
+def _windows_result_job_on_pull_requests_only(doc: dict) -> None:
+    doc["jobs"][WINDOWS_RESULT_JOB]["if"] = ON_PULL_REQUEST
+
+
+@pytest.mark.parametrize("event", ("pull_request", *OTHER_EVENTS))
+@pytest.mark.parametrize(
+    "plant",
+    [_windows_leg_takes_the_name_back, _windows_result_job_removed],
+    ids=lambda f: f.__name__.lstrip("_"),
+)
+def test_a_windows_name_without_one_producer_is_reported_on_each_event(plant, event):
+    doc = copy.deepcopy(_load_ci_yaml())
+    plant(doc)
+    needle = f"that runs on {event};"
+    found = required_name_problems(doc)
+    assert any(needle in line for line in found), found
+
+
+@pytest.mark.parametrize("event", OTHER_EVENTS)
+def test_a_windows_name_that_would_be_skipped_is_reported(event):
+    doc = copy.deepcopy(_load_ci_yaml())
+    _windows_result_job_on_pull_requests_only(doc)
+    needle = f"that runs on {event};"
+    found = required_name_problems(doc)
+    assert any(needle in line for line in found), found
 
 
 def _drop_step(doc: dict, job_id: str, name: str) -> None:
@@ -668,35 +818,42 @@ def test_a_required_name_without_exactly_one_producer_is_reported(plant):
     assert required_name_problems(doc) != []
 
 
-def test_the_ubuntu_and_macos_legs_are_given_a_part_number():
-    """The Windows leg passes no module to pytest: the whole suite."""
+def test_every_leg_is_given_part_number_1():
+    """No leg runs the whole suite: each has a job that runs the second part."""
     value = _step(_load_ci_yaml(), "quality-gate", TEST_STEP)["env"]["TEST_PART"]
     runner = _load_runner()
     parts = {
         os_value: runner.resolve_string(value, {"matrix": {"os": os_value}})
         for os_value in EXPECTED_QUALITY_GATE_OS_LIST_PULL_REQUEST
     }
-    assert parts == {"ubuntu-latest": "1", "windows-latest": "", "macos-latest": "1"}
+    assert parts == {"ubuntu-latest": "1", "windows-latest": "1", "macos-latest": "1"}
 
 
 @pytest.mark.parametrize(
-    ("part_2_job", "runs_on", "repeated"),
+    ("part_2_job", "runs_on", "condition", "repeated"),
     [
-        (MACOS_PART_2_JOB, "macos-latest", ()),
+        (
+            MACOS_PART_2_JOB,
+            "macos-latest",
+            "${{ github.event_name == 'pull_request' }}",
+            (),
+        ),
         (
             LINUX_PART_2_JOB,
             "ubuntu-latest",
+            "${{ github.event_name == 'pull_request' }}",
             ("Install Qt runtime OS libraries (Ubuntu)",),
         ),
+        (WINDOWS_PART_2_JOB, "windows-latest", None, ()),
     ],
-    ids=["macos", "linux"],
+    ids=["macos", "linux", "windows"],
 )
-def test_the_part_2_job_repeats_its_leg(part_2_job, runs_on, repeated):
+def test_the_part_2_job_repeats_its_leg(part_2_job, runs_on, condition, repeated):
     data = _load_ci_yaml()
     leg = data["jobs"]["quality-gate"]
     part_2 = data["jobs"][part_2_job]
 
-    assert part_2["if"] == "${{ github.event_name == 'pull_request' }}"
+    assert part_2.get("if") == condition
     assert part_2["runs-on"] == runs_on
     assert part_2["timeout-minutes"] == EXPECTED_QUALITY_GATE_JOB_TIMEOUT_MINUTES
     assert part_2["defaults"] == leg["defaults"]
@@ -731,8 +888,8 @@ def test_the_two_parts_use_one_selection_and_one_marker_expression():
     tests = _step(data, "quality-gate", TEST_STEP)["run"]
     checks = [_step(data, job, COMPLETENESS_STEPS[job])["run"] for job in PART_2_JOBS]
 
-    # One body for both platforms, so the cases below that run it cover both.
-    assert checks[0] == checks[1]
+    # One body for all platforms, so the cases below that run it cover each.
+    assert len(checks) == 3 and len(set(checks)) == 1
     assert _selection_block(checks[0]) == _selection_block(tests)
     for script in (tests, checks[0]):
         assert re.findall(r' -m "([^"]*)"', script) == [MARKER_EXPRESSION]
@@ -854,7 +1011,7 @@ def _modules_passed(
         ({"TEST_PART": "1", "GITHUB_ACTIONS": "true"}, list(SORTED_MODULES[0::2])),
         ({"TEST_PART": "2", "GITHUB_ACTIONS": "true"}, list(SORTED_MODULES[1::2])),
     ],
-    ids=["windows-leg", "local-run", "part-1", "part-2"],
+    ids=["no-part-number", "local-run", "part-1", "part-2"],
 )
 def test_the_test_step_passes_pytest_the_modules_of_its_part(
     tmp_path, env_extra, expected
@@ -943,7 +1100,9 @@ def test_a_test_in_both_parts_fails_the_completeness_step(tmp_path):
     assert "in both parts: 1" in done.stdout
 
 
-@pytest.mark.parametrize("result_job", [MACOS_RESULT_JOB, LINUX_RESULT_JOB])
+@pytest.mark.parametrize(
+    "result_job", [MACOS_RESULT_JOB, LINUX_RESULT_JOB, WINDOWS_RESULT_JOB]
+)
 @pytest.mark.parametrize("part_2", JOB_RESULTS)
 @pytest.mark.parametrize("part_1", JOB_RESULTS)
 def test_a_result_job_passes_only_when_both_parts_succeeded(
