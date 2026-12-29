@@ -49,14 +49,16 @@ draw, DEP-12g); this module only **validates** what it is given —
 :func:`record_frame` refuses a missing identity on an identity-bearing
 (schema-3) session and a duplicate identity within one session, and
 :func:`resolve_frame` looks a frame up by identity with exactly two
-outcomes, never a third. Removal (:func:`drop_discarded`) and reachability
-(:func:`reconstructability`) are decided by identity, never by a position,
-a count, or any boundary derived from one (REQ-P9-LOGIC-022(c)).
+outcomes, never a third. Removal (:func:`drop_discarded`,
+:func:`drop_removed_steps`) and reachability (:func:`reconstructability`) are
+decided by identity, never by a position, a count, or any boundary derived
+from one (REQ-P9-LOGIC-022(c)). The count :func:`drop_removed_steps` takes
+chooses no frame: it only moves the positions of the frames that stay.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, FrozenSet, Optional, Tuple
 
@@ -90,6 +92,7 @@ __all__ = [
     "resolve_frame",
     "reconstructability",
     "drop_discarded",
+    "drop_removed_steps",
     "replay",
 ]
 
@@ -657,6 +660,53 @@ def drop_discarded(
     return TimelapseSession(
         schema_version=session.schema_version,
         frames=reindexed,
+        recording_id=session.recording_id,
+    )
+
+
+def drop_removed_steps(
+    session: TimelapseSession, surviving_ids: FrozenSet[FrameId], count: int
+) -> TimelapseSession:
+    """Keep the surviving frames after the oldest ``count`` undo steps are removed.
+
+    Removing steps from the start of the history moves every later position
+    down, unlike discarding a redo branch (:func:`drop_discarded`, which leaves
+    positions as they are). Exactly the frames whose ``frame_id`` is a member of
+    ``surviving_ids`` stay, whatever ``count`` is. Each one's ``command_id`` is
+    lowered by ``count``, its ``index`` is numbered again from 0, and its
+    ``frame_id`` and ``snapshot_id`` are preserved (REQ-P9-LOGIC-017,
+    REQ-P9-LOGIC-022). Position 0, the very start of the history, is a valid
+    result. Pure: ``session`` is never mutated.
+
+    Args:
+        session: The session to prune.
+        surviving_ids: The identities still reachable after the removal.
+        count: The number of steps removed from the start of the history.
+
+    Returns:
+        A new session with the same ``schema_version`` and ``recording_id``.
+
+    Raises:
+        TimelapseError: If ``count`` is not a non-negative int (a ``bool`` is
+            refused), ``surviving_ids`` is not a ``frozenset`` of ``str``, or a
+            surviving frame's ``command_id`` is lower than ``count``.
+    """
+    _require_nonneg_int(count, "count")
+    _require_frozenset_of(surviving_ids, str, "surviving_ids")
+    kept = tuple(f for f in session.frames if f.frame_id in surviving_ids)
+    for frame in kept:
+        if frame.command_id < count:
+            raise TimelapseError(
+                f"surviving frame {frame.frame_id!r} is at position "
+                f"{frame.command_id}, below the {count} removed step(s)"
+            )
+    moved = tuple(
+        replace(frame, index=new_index, command_id=frame.command_id - count)
+        for new_index, frame in enumerate(kept)
+    )
+    return TimelapseSession(
+        schema_version=session.schema_version,
+        frames=moved,
         recording_id=session.recording_id,
     )
 

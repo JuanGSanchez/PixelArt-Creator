@@ -515,6 +515,7 @@ class Timeline_Grid_View(QTableView):
 
     def _on_frame_header_clicked(self, section: int) -> None:
         self._active_frame = section
+        self._restore_current_index()  # a header click moves no current cell.
         self.frameActivated.emit(section)
 
     def _on_track_header_clicked(self, section: int) -> None:
@@ -778,8 +779,9 @@ class Timeline_Grid_View(QTableView):
             # Body drag away from any occupied cell: scrub (REQ-P5-UI-002 reused).
             if target.isValid():
                 column = target.column()
-                if column != self._active_frame:
-                    self._active_frame = column
+                self._active_frame = column
+                # The press left the current cell behind, so follow every move.
+                self._restore_current_index()
                 self.frameScrubbed.emit(column)
 
     def _finish_drag(self, event) -> None:

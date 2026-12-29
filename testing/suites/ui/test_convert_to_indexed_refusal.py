@@ -9,17 +9,21 @@ and the dark mode:
   Both reasons for a refusal are driven: a full, fully opaque palette with a
   fully transparent pixel, and a visible pixel with no palette colour whose alpha
   is above 0 (a palette of transparent colours only, and one with no colours).
+* Each of the two reasons for a refusal gets its own message, and the refusal is
+  written to the log, as ADR-0075 sets.
 * After a successful conversion the palette panel and the palette editor list the
   appended transparent entry; after Undo they no longer do, and after Redo they
   do again.
 
-No English wording is asserted. Translatability is observed with a translator
+No whole English sentence is asserted: the two reasons are told apart by one
+short phrase of each source text. Translatability is observed with a translator
 that brackets every source string: a letter outside the brackets is text that no
 catalogue can translate, an exception's text included.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Iterator, List, Optional, Tuple
 
 import pytest
@@ -30,6 +34,7 @@ from PySide6.QtWidgets import QListWidget, QMessageBox, QWidget
 import pixelart_creator.ui.failure_messages as failure_messages
 from pixelart_creator.data import project_io
 from pixelart_creator.logic.constants import MAX_PALETTE_SIZE
+from pixelart_creator.logic.palette_ops import TransparencyError, TransparencyRefusal
 from pixelart_creator.logic.pixel_buffer import ColorMode
 from pixelart_creator.ui.main_window import Main_Window, _DocTab
 from testing.suites.ui._ui_helpers import prepare_for_click
@@ -217,6 +222,82 @@ def test_req_p3_ui_014_refused_convert_shows_a_translatable_explanation(
     for kind in failure_messages.FailureKind:
         generic = failure_messages.failure_text(kind).strip(_OPEN + _CLOSE)
         assert generic not in body, f"only the {kind.value} failure sentence: {body!r}"
+
+
+#: One phrase of the source text of each reason's message.
+_FULL_PHRASE = "palette is full"
+_BLANK_PHRASE = "no visible colour"
+
+_REASONS = [
+    pytest.param(
+        _FULL_OPAQUE,
+        TransparencyRefusal.NO_TRANSPARENT_ENTRY,
+        _FULL_PHRASE,
+        _BLANK_PHRASE,
+        id="full-opaque",
+    ),
+    pytest.param(
+        [TRANSPARENT, (255, 255, 255, 0)],
+        TransparencyRefusal.NO_VISIBLE_ENTRY,
+        _BLANK_PHRASE,
+        _FULL_PHRASE,
+        id="only-transparent",
+    ),
+    pytest.param(
+        [],
+        TransparencyRefusal.NO_VISIBLE_ENTRY,
+        _BLANK_PHRASE,
+        _FULL_PHRASE,
+        id="no-colours",
+    ),
+]
+
+
+@pytest.mark.parametrize("colours, reason, own, other", _REASONS)
+def test_req_p3_ui_014_each_refusal_reason_has_its_own_message(
+    win: Main_Window,
+    shown: Shown,
+    colours: list,
+    reason: TransparencyRefusal,
+    own: str,
+    other: str,
+) -> None:
+    """REQ-P3-UI-014: the message gives the reason of this refusal, not the other."""
+    _prepare(win, colours)
+
+    win._to_indexed_action.trigger()
+
+    assert len(shown) == 1, f"expected one refusal message box, got {shown!r}"
+    body = shown[0][1]
+    assert own in body, f"{reason.value}: wrong explanation: {body!r}"
+    assert other not in body, f"{reason.value}: the other reason is given: {body!r}"
+
+
+@pytest.mark.parametrize("colours, reason, own, other", _REASONS)
+def test_req_p3_ui_014_a_refused_convert_is_written_to_the_log(
+    win: Main_Window,
+    shown: Shown,
+    caplog: pytest.LogCaptureFixture,
+    colours: list,
+    reason: TransparencyRefusal,
+    own: str,
+    other: str,
+) -> None:
+    """REQ-P3-UI-014: the detail the message does not show is logged (ADR-0075)."""
+    del own, other
+    _prepare(win, colours)
+    caplog.set_level(logging.WARNING, logger=failure_messages.__name__)
+
+    win._to_indexed_action.trigger()
+
+    logged = [
+        record.exc_info[1]
+        for record in caplog.records
+        if record.name == failure_messages.__name__ and record.exc_info
+    ]
+    assert len(logged) == 1, f"the refusal was not logged once: {logged!r}"
+    assert isinstance(logged[0], TransparencyError)
+    assert logged[0].reason is reason
 
 
 @pytest.mark.parametrize("colours", _REFUSED_PALETTES)

@@ -3217,6 +3217,13 @@
         <translation>El intercambio de paleta se aplica a documentos indexados.</translation>
     </message>
     <message>
+        <location filename="../ui/checkpoint_dialog.py" line="59"/>
+        <location filename="../ui/main_window.py" line="4232"/>
+        <source>Checkpoints</source>
+        <extracomment>Jumps to the checkpoint of an id, asking through the callback when it has to, and returns whether the jump was made.</extracomment>
+        <translation>Puntos de control</translation>
+    </message>
+    <message>
         <location filename="../ui/main_window.py" line="4065"/>
         <location filename="../ui/main_window.py" line="4075"/>
         <source>Convert to Indexed</source>
@@ -3378,6 +3385,11 @@
 %2</source>
         <translation>No se pudo abrir %1:
 %2</translation>
+    </message>
+    <message>
+        <location filename="../ui/main_window.py" line="4225"/>
+        <source>Jump to Checkpoint</source>
+        <translation>Saltar al punto de control</translation>
     </message>
     <message>
         <location filename="../ui/main_window.py" line="4235"/>
@@ -3665,6 +3677,11 @@
         <location filename="../ui/main_window.py" line="6246"/>
         <source>PixelArt Creator</source>
         <translation>PixelArt Creator</translation>
+    </message>
+    <message>
+        <location filename="../ui/main_window.py" line="6481"/>
+        <source>Checkpoints…</source>
+        <translation>Puntos de control…</translation>
     </message>
     <message>
         <location filename="../ui/main_window.py" line="6248"/>

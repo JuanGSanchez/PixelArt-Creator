@@ -222,6 +222,13 @@ from pixelart_creator.ui.branching_panel import Branching_Panel, Branching_Sessi
 from pixelart_creator.ui.canvas_scene import CanvasScene
 from pixelart_creator.ui.canvas_size_dialog import Canvas_Size_Dialog
 from pixelart_creator.ui.canvas_view import Canvas_View
+from pixelart_creator.ui.checkpoint_dialog import Checkpoint_Dialog
+from pixelart_creator.ui.checkpoint_session import (
+    LABEL_TO_INDEXED,
+    LABEL_TO_RGBA,
+    Checkpoint_Session,
+    ConfirmCallback,
+)
 from pixelart_creator.ui.cloud_actions import (
     Cloud_Session,
     make_autosave_job,
@@ -746,6 +753,8 @@ class Main_Window(QMainWindow):
         app.installEventFilter(self._shortcut_focus_guard)
         self._language_manager = LanguageManager(app, parent=self)
         self._undo_group = QUndoGroup(self)
+        #: Each tab's mode-transition checkpoints; never saved to a file.
+        self._checkpoint_session = Checkpoint_Session()
         self._tabs_data: List[_DocTab] = []
         self._active_color: RGBA = BLACK
         self._active_index: int = 0
@@ -1463,6 +1472,9 @@ class Main_Window(QMainWindow):
         # own slot runs, on every command-text change and on a language change.
         self._undo_group.undoTextChanged.connect(self._retranslate_undo_redo)
         self._undo_group.redoTextChanged.connect(self._retranslate_undo_redo)
+        self._checkpoints_action = QAction(self)
+        self._checkpoints_action.setEnabled(False)
+        self._checkpoints_action.triggered.connect(self._show_checkpoints)
 
         self._new_action = QAction(self)
         self._new_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_N)
@@ -1813,6 +1825,7 @@ class Main_Window(QMainWindow):
         self._edit_menu = bar.addMenu("")
         self._edit_menu.addAction(self._undo_action)
         self._edit_menu.addAction(self._redo_action)
+        self._edit_menu.addAction(self._checkpoints_action)
         self._edit_menu.addSeparator()
         # The restore path for suppressed per-project confirmations
         # (REQ-P5-UI-033, ADR-0056) — not the suppressed dialog itself, and not
@@ -2295,10 +2308,10 @@ class Main_Window(QMainWindow):
         ``not is_reopened_recording()`` — so the tab this locks genuinely is
         the document the running session was recorded against. Disables
         that tab's canvas view (no drawing, no tool commit) and the shared
-        undo/redo actions (no undo/redo); both are re-enabled once playback
-        stops (``locked`` becomes ``False``), at which point the playback
-        overlay is also hidden so the tab returns to showing the live
-        document.
+        undo/redo actions (no undo/redo), Checkpoints and the two Convert
+        commands; they are available again once playback stops (``locked``
+        becomes ``False``), at which point the playback overlay is also hidden
+        so the tab returns to showing the live document.
         """
         self._playback_locked = locked
         record = self.active_tab()
@@ -2308,6 +2321,8 @@ class Main_Window(QMainWindow):
                 record.scene.end_playback_frame()
         self._undo_action.setEnabled(not locked and self._can_undo())
         self._redo_action.setEnabled(not locked and self._can_redo())
+        self._refresh_checkpoints_action()
+        self._refresh_convert_actions()
 
     def _on_timelapse_frames_dropped(self, count: int) -> None:
         """Surface the timelapse dock so its drop notice reaches the user (UI-021).
@@ -3176,11 +3191,16 @@ class Main_Window(QMainWindow):
 
         Invalidate the per-frame composite cache + recomposite the active frame,
         and re-sync the layer panel's frame index. The timeline rebuilds itself.
+
+        An undo or redo can shorten the frame list while the timeline still
+        holds the old active index (it clamps only when it rebuilds, after this),
+        so the index is brought into the document's range before it is shared.
         """
         record = self.active_tab()
         if record is None:
             return
-        index = self._timeline_panel.active_index
+        last = len(record.document.frames) - 1
+        index = min(self._timeline_panel.active_index, last)
         self._active_frame = index
         record.scene.refresh_frames(index)
         self._layer_panel.set_frame_index(index)
@@ -3225,6 +3245,7 @@ class Main_Window(QMainWindow):
         # Stop any playback so the timer never advances a closed document.
         self._playback_controls.stop()
         record = self._tabs_data.pop(index)
+        self._checkpoint_session.discard(record.stack)
         # Close any extra views onto this document's scene before it is dropped
         # (they share the closing scene; a stale view must not outlive it).
         self._multi_view.close_all()
@@ -3232,6 +3253,9 @@ class Main_Window(QMainWindow):
         record.scene.shutdown_prewarm()
         self._undo_group.removeStack(record.stack)
         self._tab_widget.removeTab(index)
+        # A closed stack keeps its parent, so its steps, a jump's whole document
+        # among them, are released here.
+        record.stack.clear()
         # Release this tab's update-prompt session
         # memory, keyed by project_key now that decide()/resolve_library_edits
         # scope the bucket that way (bounds retention; not required for
@@ -3718,6 +3742,7 @@ class Main_Window(QMainWindow):
             self._update_cloud_status()
             self._refresh_registration_actions_ui()
             self._refresh_ingress_actions_ui()
+            self._refresh_checkpoints_action()
             return
         self._active_view = record.view
         self._undo_group.setActiveStack(record.stack)
@@ -3742,6 +3767,7 @@ class Main_Window(QMainWindow):
         self._update_cloud_status()
         self._refresh_registration_actions_ui()
         self._refresh_ingress_actions_ui()
+        self._refresh_checkpoints_action()
 
     #: Incoming tool ids that discard the active selection on entry
     #: (REQ-IS-UI-029). Re-activating an already-active
@@ -4045,6 +4071,17 @@ class Main_Window(QMainWindow):
             )
         )
 
+    # -- lifted pixels (REQ-P2-UI-033, -037) ------------------------------
+
+    def _put_down_lifted_pixels(self, record: "_DocTab") -> bool:
+        """Put down a tab's lifted pixels before a command reads the drawing.
+
+        Returns whether the command may go on: ``False`` when the user cancels
+        the overwrite question, which leaves the pixels lifted.
+        """
+        record.view.commit_active_float()
+        return not record.view.floating_controller().is_active()
+
     # -- indexed-mode conversion (REQ-P3-UI-014) --------------------------
 
     def _on_convert_to_indexed(self) -> None:
@@ -4058,7 +4095,7 @@ class Main_Window(QMainWindow):
         nothing changes.
         """
         record = self.active_tab()
-        if record is None:
+        if record is None or not self._put_down_lifted_pixels(record):
             return
         palette = record.document.palette
         try:
@@ -4089,6 +4126,11 @@ class Main_Window(QMainWindow):
                 ),
             )
             return
+        checkpoint_id = self._take_checkpoint(
+            record, LABEL_TO_INDEXED, self.tr("Convert to Indexed")
+        )
+        if checkpoint_id is None:
+            return
         record.stack.push(
             LogicCommand(
                 command,
@@ -4096,6 +4138,7 @@ class Main_Window(QMainWindow):
                 self.tr("Convert to Indexed"),
                 record_trace=self._branching_session.record_traces,
                 document=record.document,
+                checkpoint_id=checkpoint_id,
             )
         )
 
@@ -4107,7 +4150,7 @@ class Main_Window(QMainWindow):
         step (ADR-0008 D4). Exactly one command is pushed onto the undo stack.
         """
         record = self.active_tab()
-        if record is None:
+        if record is None or not self._put_down_lifted_pixels(record):
             return
         palette = record.document.palette
         try:
@@ -4121,6 +4164,11 @@ class Main_Window(QMainWindow):
                 ),
             )
             return
+        checkpoint_id = self._take_checkpoint(
+            record, LABEL_TO_RGBA, self.tr("Convert to RGBA")
+        )
+        if checkpoint_id is None:
+            return
         record.stack.push(
             LogicCommand(
                 command,
@@ -4128,8 +4176,124 @@ class Main_Window(QMainWindow):
                 self.tr("Convert to RGBA"),
                 record_trace=self._branching_session.record_traces,
                 document=record.document,
+                checkpoint_id=checkpoint_id,
             )
         )
+
+    # -- mode-transition checkpoints (REQ-P6-LOGIC-035, -UI-037) ----------
+
+    def _take_checkpoint(
+        self, record: "_DocTab", label: str, title: str
+    ) -> Optional[int]:
+        """Keep the document as it is before a conversion is applied.
+
+        Returns the checkpoint's id, or ``None`` when it cannot be made: the
+        user is told under ``title``, the refused command's name, and the
+        conversion must not be applied.
+        """
+        try:
+            return self._checkpoint_session.take(
+                record.stack, record.document, label, record.line
+            )
+        except (MemoryError, ValueError) as exc:
+            failure_messages.log_failure(exc)
+            QMessageBox.warning(
+                self,
+                title,
+                self.tr(
+                    "The document was not converted because a checkpoint could not "
+                    "be created. Your document is unchanged."
+                ),
+            )
+            return None
+
+    def _jump_to_checkpoint(self, checkpoint_id: int, confirm: ConfirmCallback) -> bool:
+        """Jump the active document back to a checkpoint; return whether it did.
+
+        ``confirm`` asks the user when the jump needs it. A jump that cannot be
+        made changes nothing and is reported here.
+        """
+        record = self.active_tab()
+        if record is None:
+            return False
+        try:
+            return self._checkpoint_session.jump(
+                record.stack,
+                record.document,
+                checkpoint_id,
+                self._jump_rebind(record),
+                self.tr("Jump to Checkpoint"),
+                confirm,
+                self._timelapse_controls.steps_removed,
+            )
+        except (MemoryError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Checkpoints"),
+                failure_messages.failure_text(
+                    failure_messages.logged_failure_kind(exc)
+                ),
+            )
+            return False
+
+    def _show_checkpoints(self) -> None:
+        """Edit > Checkpoints…: list the active document's checkpoints."""
+        record = self.active_tab()
+        if record is None or not self._put_down_lifted_pixels(record):
+            return
+        dialog = Checkpoint_Dialog(
+            self._checkpoint_session.checkpoints(record.stack, record.line),
+            self._jump_to_checkpoint,
+            self,
+        )
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _can_list_checkpoints(self) -> bool:
+        """Whether the active tab has a checkpoint that may be jumped to now.
+
+        Only the checkpoints of the line on screen count. It may not while a
+        timelapse playback holds the document or an automation runs.
+        """
+        record = self.active_tab()
+        return (
+            record is not None
+            and not self._playback_locked
+            and not self._automation_controller.is_busy()
+            and bool(self._checkpoint_session.checkpoints(record.stack, record.line))
+        )
+
+    def _refresh_checkpoints_action(self) -> None:
+        """Sync the enablement of Edit > Checkpoints…."""
+        self._checkpoints_action.setEnabled(self._can_list_checkpoints())
+
+    def _jump_rebind(self, record: "_DocTab") -> Callable[[], None]:
+        """Rebind callback for a jump, its undo and its redo.
+
+        The document object stays, but everything in it is another object, so
+        every surface that holds a part of it is bound again. A frame, tileset
+        or tilemap that is gone gives way to one the document has.
+        """
+
+        def rebind() -> None:
+            document = record.document
+            frame = min(record.scene.frame_index, len(document.frames) - 1)
+            record.view.clear_selection()
+            record.scene.set_document(document)
+            record.scene.set_frame_index(frame)
+            if record is not self.active_tab():
+                return  # a tab change binds the panels
+            if not any(held is self._active_tileset for held in document.tilesets):
+                self._active_tileset = None
+            if not any(held is self._active_tilemap for held in document.tilemaps):
+                self._active_tilemap = None
+            self._bind_symmetry_panel(record)
+            self._bind_panels_to_branch_document(record)
+            self._preview_window.set_document_ppi(document.ppi)
+            self._analytics_view.request_refresh()
+            self._refresh_registration_actions_ui()
+
+        return rebind
 
     def _mode_switch_rebind(self, record: "_DocTab") -> Callable[[], None]:
         """Rebind callback for a whole-document colour-mode switch (ADR-0008 D4/D5).
@@ -4164,18 +4328,29 @@ class Main_Window(QMainWindow):
         return rebind
 
     def _refresh_mode_ui(self) -> None:
-        """Sync the mode indicator + convert-action enablement to ``Document.mode``.
+        """Sync the mode indicator and the Convert commands to ``Document.mode``.
 
         Reads the document-level mode — the single colour-mode authority
         (ADR-0008 D5) — rather than a per-buffer ``active_buffer().mode``.
+        A conversion runs this once its checkpoint is taken, so the Checkpoints
+        command is synced here too.
+        """
+        self._refresh_checkpoints_action()
+        self._refresh_convert_actions()
+        record = self.active_tab()
+        if record is not None:
+            self._palette_panel.set_mode(record.document.mode)
+
+    def _refresh_convert_actions(self) -> None:
+        """Sync the enablement of the two Convert commands.
+
+        Each is available for a document in the other colour mode, and neither
+        while a timelapse playback holds it (REQ-P9-UI-016).
         """
         record = self.active_tab()
-        if record is None:
-            self._to_indexed_action.setEnabled(False)
-            self._to_rgba_action.setEnabled(False)
-            return
-        mode = record.document.mode
-        self._palette_panel.set_mode(mode)
+        mode = None
+        if record is not None and not self._playback_locked:
+            mode = record.document.mode
         self._to_indexed_action.setEnabled(mode is ColorMode.RGBA)
         self._to_rgba_action.setEnabled(mode is ColorMode.INDEXED)
 
@@ -4842,6 +5017,8 @@ class Main_Window(QMainWindow):
             record.line = self._branch_lines.setdefault(active, object())
         else:
             record.line = record.main_line
+        # A switch or a merge replaces the drawing and adds no undo step.
+        self._checkpoint_session.branch_switched(record.stack)
         record.scene.set_document(document)
         record.scene.refresh_all()
         self._realtime_session.set_document(document)
@@ -6209,6 +6386,7 @@ class Main_Window(QMainWindow):
         self._redo_action.setEnabled(
             not busy and not self._playback_locked and self._can_redo()
         )
+        self._refresh_checkpoints_action()
         if busy:
             self.statusBar().showMessage(self.tr("Running automation…"))
         else:
@@ -6300,6 +6478,7 @@ class Main_Window(QMainWindow):
     def _retranslate(self) -> None:
         self.setWindowTitle(about_info.window_title(self.tr("PixelArt Creator")))
         self._retranslate_undo_redo()
+        self._checkpoints_action.setText(self.tr("Checkpoints…"))
         self._toolbar.setWindowTitle(self.tr("Tools"))
         self._palette_dock.setWindowTitle(self.tr("Palette"))
         self._symmetry_dock.setWindowTitle(self.tr("Symmetry"))

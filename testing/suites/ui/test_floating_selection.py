@@ -26,6 +26,9 @@ Mapping (spec §11 Gherkin ↔ REQ ↔ task):
 - REQ-P2-UI-036 — active-layer scope (SC-U036-1); off-canvas discard on
   commit (SC-U036-2); a11y hint tr()-wrapped + keyboard-reachable + visible focus
   (SC-U036-3).
+- REQ-P2-UI-033 / REQ-P2-UI-037 — the two Convert commands and **Checkpoints…**
+  put lifted pixels down first, asking before pixels are covered; run through
+  the window's own commands, with the pixels lifted by real mouse events.
 
 The base buffer is asserted **byte-for-byte unchanged during a float** and only
 mutated at commit — the core REQ-NEW-C non-destructive contract. Preview content
@@ -40,19 +43,29 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QUndoStack
+from PySide6.QtWidgets import QAbstractItemView, QComboBox, QDialog
 
+from pixelart_creator.data import project_io
 from pixelart_creator.logic.constants import CHECKER_CELL_PX
 from pixelart_creator.logic.document import Document
 from pixelart_creator.logic.palette import Palette
+from pixelart_creator.logic.pixel_buffer import ColorMode
 from pixelart_creator.logic.selection import rect_mask
 from pixelart_creator.ui.canvas_scene import CanvasScene
 from pixelart_creator.ui.canvas_view import Canvas_View
+from pixelart_creator.ui.checkpoint_dialog import Checkpoint_Dialog
 from pixelart_creator.ui.main_window import Main_Window
 from pixelart_creator.ui.overwrite_confirm_dialog import Overwrite_Confirm_Dialog
 from pixelart_creator.ui.theme import canvas_roles
 from pixelart_creator.ui.tools import PencilTool, RectSelectTool
 from pixelart_creator.ui.tools.floating_move import CONFIRM_FLOATING_OVERWRITE
-from testing.suites.ui._ui_helpers import prepare_for_click, viewport_point_for_pixel
+from testing.suites.ui._ui_helpers import (
+    prepare_for_click,
+    real_move_pixel,
+    real_press_pixel,
+    real_release_pixel,
+    viewport_point_for_pixel,
+)
 from testing.suites.ui.focus_helpers import assert_focus_rendered
 
 LEFT = Qt.MouseButton.LeftButton
@@ -1019,3 +1032,480 @@ def test_key_release_other_than_space_falls_through(make_scene, qtbot):
 
     view.keyReleaseEvent(QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_A, NO_MOD))
     # No exception raised; the Space-only pan-modifier branch was skipped.
+
+
+# =========================================================================
+# Lifted pixels at a colour-mode conversion and at "Checkpoints…"
+# (REQ-P2-UI-033, REQ-P2-UI-037)
+# =========================================================================
+#
+# The pixels are lifted with real mouse events on the window's own canvas and the
+# command is the window's own. Pixels are still lifted when the command runs
+# either because the button has not been released yet, or because it was released
+# over other pixels and the overwrite question was cancelled.
+
+_COMMANDS = ["to_indexed", "to_rgba", "checkpoints"]
+_CONVERSIONS = ["to_indexed", "to_rgba"]
+
+_PATTERN = {(2, 2), (3, 3), (4, 4)}
+#: One pixel outside the pattern that a move by (5, 5) covers.
+_BLOCKER = (7, 7)
+#: The pattern moved by (4, 2): nothing is covered.
+_CLEAR_OF_ALL = {(6, 4), (7, 5), (8, 6)}
+#: The pattern moved by (5, 5): the blocker is covered.
+_OVER_BLOCKER = {(7, 7), (8, 8), (9, 9)}
+
+
+def _occupied(record) -> set:
+    """The pixels of the active layer that can be seen, in either colour mode."""
+    buffer = record.scene.active_layer().buffer
+    if buffer.mode is ColorMode.RGBA:
+        visible = buffer.data[:, :, 3] > 0
+    else:
+        alphas = np.array([colour[3] for colour in record.document.palette.colors()])
+        visible = alphas[buffer.data] > 0
+    rows, columns = np.nonzero(visible)
+    return {(int(x), int(y)) for x, y in zip(columns, rows)}
+
+
+def _command_action(win, command):
+    if command == "to_indexed":
+        return win._to_indexed_action
+    if command == "to_rgba":
+        return win._to_rgba_action
+    for action in win._edit_menu.actions():
+        if action.text().replace("&", "") == "Checkpoints…":
+            return action
+    raise AssertionError("the Edit menu has no Checkpoints… command")
+
+
+def _command_window(qtbot, theme, command, *, blocker=False):
+    """A window ready for ``command``: the pattern drawn, one checkpoint taken.
+
+    The drawing is indexed for ``to_rgba`` and RGBA for the other two.
+    """
+    win = _window(qtbot)
+    win.set_theme(theme)
+    win.new_document(32, 32)
+    record = win.active_tab()
+    # An indexed floating move takes entry 0 as "empty": make it transparent.
+    palette = record.document.palette
+    palette.replace([TRANSPARENT, *palette.colors()])
+    win._on_palette_edited()
+    buf = record.scene.active_buffer()
+    buf.set_pixel(2, 2, RED)
+    buf.set_pixel(3, 3, GREEN)
+    buf.set_pixel(4, 4, BLUE)
+    drawn = set(_PATTERN)
+    if blocker:
+        buf.set_pixel(*_BLOCKER, YELLOW)
+        drawn.add(_BLOCKER)
+    win._to_indexed_action.trigger()
+    assert record.document.mode is ColorMode.INDEXED
+    if command != "to_rgba":
+        win._undo_action.trigger()
+        assert record.document.mode is ColorMode.RGBA
+    assert _occupied(record) == drawn
+    prepare_for_click(record.view)
+    win._tool_actions[RectSelectTool.tool_id].trigger()
+    record.view.set_selection(rect_mask(32, 32, 2, 2, 4, 4))
+    assert _command_action(win, command).isEnabled()
+    return win, record
+
+
+def _hold_drag(view, *points) -> None:
+    """Press inside the selection and drag through ``points``; no release."""
+    real_press_pixel(view, 3, 3)
+    for x, y in points:
+        real_move_pixel(view, x, y)
+    assert view.floating_controller().is_active(), "nothing was lifted"
+
+
+def _visible_value(record):
+    """A value that can be set in the active buffer and be seen."""
+    buffer = record.scene.active_buffer()
+    if buffer.mode is ColorMode.RGBA:
+        return YELLOW
+    return int(buffer.data[_BLOCKER[1], _BLOCKER[0]])
+
+
+def _float_place(record) -> tuple:
+    item = record.scene._float_item
+    rect = item.boundingRect()
+    return (item.isVisible(), rect.left(), rect.top(), rect.width(), rect.height())
+
+
+def _listed_rows(dialog) -> int:
+    views = [
+        view
+        for view in dialog.findChildren(QAbstractItemView)
+        if not isinstance(view.parent(), QComboBox) and view.model() is not None
+    ]
+    assert views, "the checkpoint dialog holds no list"
+    return views[0].model().rowCount()
+
+
+@pytest.fixture
+def checkpoint_list(monkeypatch):
+    """Close the checkpoint list as soon as it opens, without a jump.
+
+    Returns what was on screen at each opening, as ``(float lifted, undo index,
+    visible pixels, listed rows)``; ``watch(win)`` names the window to read.
+    """
+    opened: list = []
+    watched: list = []
+
+    def _exec(dialog):
+        record = watched[0].active_tab()
+        opened.append(
+            (
+                record.view.floating_controller().is_active(),
+                record.stack.index(),
+                _occupied(record),
+                _listed_rows(dialog),
+            )
+        )
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(Checkpoint_Dialog, "exec", _exec)
+
+    def _watch(win) -> list:
+        watched[:] = [win]
+        return opened
+
+    return _watch
+
+
+def _watch_questions(monkeypatch, probe) -> list:
+    """Record ``probe()`` at each overwrite question, then answer it as set up."""
+    answer = Overwrite_Confirm_Dialog.exec
+    seen: list = []
+
+    def _exec(dialog):
+        seen.append(probe())
+        return answer(dialog)
+
+    monkeypatch.setattr(Overwrite_Confirm_Dialog, "exec", _exec)
+    return seen
+
+
+@pytest.mark.parametrize("command", _CONVERSIONS)
+def test_req_p2_ui_033_a_conversion_puts_lifted_pixels_down_first(
+    qtbot, theme, answer_overwrite_dialog, command
+):
+    """REQ-P2-UI-033: one step for the move, then the conversion of the result."""
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    _hold_drag(view, (7, 5))
+    index = record.stack.index()
+
+    _command_action(win, command).trigger()
+
+    assert asked == [], "asked over an empty destination"
+    assert record.document.mode is not mode
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + 2,
+    ), "(still lifted, undo index): expected the move and then the conversion"
+    assert _occupied(record) == _CLEAR_OF_ALL
+    real_release_pixel(view, 7, 5)
+    assert record.stack.index() == index + 2, "the release added a step"
+    win._undo_action.trigger()
+    assert record.document.mode is mode
+    assert _occupied(record) == _CLEAR_OF_ALL, "the first Undo took the move too"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+def test_req_p2_ui_033_opening_checkpoints_puts_lifted_pixels_down_first(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list
+):
+    """REQ-P2-UI-033: put down as one step before the list opens, and kept."""
+    win, record = _command_window(qtbot, theme, "checkpoints")
+    view = record.view
+    opened = checkpoint_list(win)
+    asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
+    _hold_drag(view, (7, 5))
+    index = record.stack.index()
+
+    _command_action(win, "checkpoints").trigger()
+
+    assert asked == [], "asked over an empty destination"
+
+    assert opened == [
+        (False, index + 1, _CLEAR_OF_ALL, 1)
+    ], "(still lifted, undo index, visible pixels, rows) when the list opened"
+    real_release_pixel(view, 7, 5)
+    assert record.stack.index() == index + 1, "the release added a step"
+    assert _occupied(record) == _CLEAR_OF_ALL
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_033_a_put_down_that_changes_no_pixel_adds_no_step(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-033: dragged back to where it was lifted, then the command."""
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    opened = checkpoint_list(win)
+    original = project_io.serialize(record.document)
+    _hold_drag(view, (7, 5), (3, 3))
+    index = record.stack.index()
+    steps = 0 if command == "checkpoints" else 1
+    asked = answer_overwrite_dialog(accept=False)
+
+    _command_action(win, command).trigger()
+
+    assert asked == [], "asked although nothing moved"
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + steps,
+    ), "(still lifted, undo index)"
+    assert len(opened) == (1 if command == "checkpoints" else 0)
+    real_release_pixel(view, 3, 3)
+    assert record.stack.index() == index + steps, "the release added a step"
+    if steps:
+        win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+def _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog) -> list:
+    """Release over the blocker and cancel the question: the pixels stay lifted."""
+    asked = answer_overwrite_dialog(accept=False)
+    _hold_drag(view, (8, 8))
+    real_release_pixel(view, 8, 8)
+    assert asked == [True]
+    assert view.floating_controller().is_active()
+    return asked
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_037_cancelling_the_question_stops_the_command(
+    qtbot, theme, monkeypatch, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-037: asked before anything is applied; Cancel changes nothing."""
+    win, record = _command_window(qtbot, theme, command, blocker=True)
+    view = record.view
+    opened = checkpoint_list(win)
+    _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog)
+
+    def _state():
+        return (
+            record.document.mode,
+            record.stack.index(),
+            record.stack.count(),
+            project_io.serialize(record.document),
+            _float_place(record),
+            len(opened),
+        )
+
+    before = _state()
+    asked = _watch_questions(monkeypatch, _state)
+
+    _command_action(win, command).trigger()
+
+    assert len(asked) == 1, "the command asked nothing"
+    assert asked == [before], "something was applied before the question"
+    assert view.floating_controller().is_active()
+    assert _state() == before
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    assert not view.floating_controller().is_active()
+    _command_action(win, "checkpoints").trigger()
+    assert [rows for *_, rows in opened] == [1], "a checkpoint was created"
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_037_confirming_puts_the_pixels_down_and_the_command_goes_on(
+    qtbot, theme, monkeypatch, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-037: confirmed, one step for the move, then the command."""
+    win, record = _command_window(qtbot, theme, command, blocker=True)
+    view = record.view
+    opened = checkpoint_list(win)
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog)
+    index = record.stack.index()
+    before = (mode, index, 0)
+    asked = _watch_questions(
+        monkeypatch,
+        lambda: (record.document.mode, record.stack.index(), len(opened)),
+    )
+    answer_overwrite_dialog(accept=True)
+
+    _command_action(win, command).trigger()
+
+    assert asked == [before], "(mode, undo index, lists opened) at the question"
+    assert not view.floating_controller().is_active()
+    assert _occupied(record) == _OVER_BLOCKER
+    if command == "checkpoints":
+        assert opened == [(False, index + 1, _OVER_BLOCKER, 1)]
+        assert record.stack.index() == index + 1
+    else:
+        assert record.document.mode is not mode
+        assert record.stack.index() == index + 2
+        win._undo_action.trigger()
+        assert record.document.mode is mode
+        assert _occupied(record) == _OVER_BLOCKER
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_037_dont_ask_again_ticked_at_the_command_holds_afterwards(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-037: ticked in the command's question; no later question."""
+    win, record = _command_window(qtbot, theme, command, blocker=True)
+    view = record.view
+    checkpoint_list(win)
+    record.scene.active_buffer().set_pixel(12, 12, _visible_value(record))
+    asked = _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog)
+    answer_overwrite_dialog(accept=True, dont_ask=True)
+
+    _command_action(win, command).trigger()
+
+    assert len(asked) == 2, "the command asked nothing"
+    assert record.document.prefs.get(CONFIRM_FLOATING_OVERWRITE) == "suppressed"
+    assert not view.floating_controller().is_active()
+    # A later move that covers a pixel: nothing is asked.
+    view.set_selection(rect_mask(32, 32, 7, 7, 9, 9))
+    index = record.stack.index()
+    assert (12, 12) in _occupied(record)
+    real_press_pixel(view, 8, 8)
+    real_move_pixel(view, 11, 11)
+    real_release_pixel(view, 11, 11)
+    assert len(asked) == 2, "asked again"
+    assert not view.floating_controller().is_active()
+    assert record.stack.index() == index + 1
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_037_a_suppressed_confirmation_puts_the_pixels_down_unasked(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-037: suppressed for the project; no question, the command goes on."""
+    win, record = _command_window(qtbot, theme, command, blocker=True)
+    view = record.view
+    opened = checkpoint_list(win)
+    record.document.prefs = record.document.prefs.with_value(
+        CONFIRM_FLOATING_OVERWRITE, "suppressed"
+    )
+    asked = answer_overwrite_dialog(accept=False)
+    mode = record.document.mode
+    _hold_drag(view, (8, 8))  # with no question to cancel, only a held button lifts
+    index = record.stack.index()
+    steps = 1 if command == "checkpoints" else 2
+
+    _command_action(win, command).trigger()
+
+    assert asked == []
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + steps,
+    ), "(still lifted, undo index)"
+    assert _occupied(record) == _OVER_BLOCKER
+    if command == "checkpoints":
+        assert opened == [(False, index + 1, _OVER_BLOCKER, 1)]
+    else:
+        assert record.document.mode is not mode
+    real_release_pixel(view, 8, 8)
+    assert record.stack.index() == index + steps, "the release added a step"
+
+
+def _ctrl_drag(view, x, y) -> None:
+    """Press inside the selection with Ctrl and drag to ``(x, y)``; no release."""
+    real_press_pixel(view, 3, 3, modifier=CTRL)
+    move(view, x, y, mod=CTRL)
+    controller = view.floating_controller()
+    assert controller.is_active(), "nothing was lifted"
+    assert controller.is_copy(), "a move was lifted, not a copy"
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_033_a_lifted_copy_is_put_down_before_the_command(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-033: a copy too: one step with the origin kept, then the command."""
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    opened = checkpoint_list(win)
+    asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    both = _PATTERN | _CLEAR_OF_ALL
+    _ctrl_drag(view, 7, 5)
+    index = record.stack.index()
+    steps = 1 if command == "checkpoints" else 2
+
+    _command_action(win, command).trigger()
+
+    assert asked == [], "asked over an empty destination"
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + steps,
+    ), "(still lifted, undo index)"
+    assert _occupied(record) == both
+    real_release_pixel(view, 7, 5, modifier=CTRL)
+    assert record.stack.index() == index + steps, "the release added a step"
+    if command == "checkpoints":
+        assert opened == [(False, index + 1, both, 1)]
+    else:
+        assert record.document.mode is not mode
+        win._undo_action.trigger()
+        assert record.document.mode is mode
+        assert _occupied(record) == both, "the first Undo took the copy too"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+@pytest.mark.parametrize("command", _COMMANDS)
+def test_req_p2_ui_037_a_lifted_copy_over_pixels_asks_before_the_command(
+    qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
+):
+    """REQ-P2-UI-037: Cancel stops the command; confirmed, the origin is kept."""
+    win, record = _command_window(qtbot, theme, command, blocker=True)
+    view = record.view
+    controller = view.floating_controller()
+    opened = checkpoint_list(win)
+    asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    both = _PATTERN | _OVER_BLOCKER
+    _ctrl_drag(view, 8, 8)
+    real_release_pixel(view, 8, 8, modifier=CTRL)
+    assert asked == [True]
+    assert controller.is_active() and controller.is_copy()
+    index = record.stack.index()
+    place = _float_place(record)
+
+    _command_action(win, command).trigger()
+
+    assert len(asked) == 2, "the command asked nothing"
+    assert controller.is_active() and controller.is_copy()
+    assert (record.document.mode, record.stack.index(), len(opened)) == (mode, index, 0)
+    assert _float_place(record) == place
+    assert project_io.serialize(record.document) == original
+
+    answer_overwrite_dialog(accept=True)
+    _command_action(win, command).trigger()
+
+    assert len(asked) == 3, "the confirmed command asked nothing"
+    assert not controller.is_active()
+    assert _occupied(record) == both
+    if command == "checkpoints":
+        assert opened == [(False, index + 1, both, 1)]
+        assert record.stack.index() == index + 1
+    else:
+        assert record.document.mode is not mode
+        assert record.stack.index() == index + 2
+        win._undo_action.trigger()
+        assert _occupied(record) == both, "the first Undo took the copy too"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original

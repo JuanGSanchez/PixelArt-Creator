@@ -110,3 +110,55 @@ solo RGBA.
 El modo de color del documento es la única fuente de verdad, así que lo que
 muestra el lienzo, lo que se guarda en `.pixproj` y el indicador de modo
 siempre concuerdan.
+
+**Puntos de control.** Cada vez que ejecutas **Convertir a indexado** o **Convertir a RGBA**,
+la aplicación guarda primero un **punto de control**: el documento completo tal como estaba
+justo antes de esa conversión. Si no se puede crear el punto de control, el documento no se
+convierte y un mensaje te lo indica.
+
+Para volver atrás, elige **Editar ▸ Puntos de control…**, junto a Deshacer y Rehacer. La
+lista **Puntos de control** tiene una fila por cada punto de control, con el nombre de la
+conversión antes de la cual se creó; el más antiguo está arriba y el más reciente aparece
+seleccionado. Selecciona una fila y haz clic en **Aceptar** (o pulsa **Enter** / **Return**,
+o haz doble clic en la fila). El documento completo vuelve a ese estado, incluido su modo de
+color, en un solo paso, por mucho que hayas hecho desde entonces.
+
+La aplicación te pide confirmación antes de un salto solo cuando tiene algo que decirte; en
+caso contrario, salta de inmediato. **Cancelar** en esa pregunta no cambia nada.
+
+- Si el documento tiene cambios hechos después de ese punto de control, la pregunta dice:
+  *"El documento volverá al estado que tenía antes de esa conversión. Puedes deshacer este
+  salto."*
+- Si el salto va a eliminar tus pasos de deshacer más antiguos (consulta más abajo), dice:
+  *"Este salto elimina tus pasos de deshacer más antiguos. No podrás deshacerlos. Tus puntos
+  de control no se ven afectados."* Cuando se dan los dos casos, una sola pregunta dice ambas
+  cosas.
+- Después de cambiar de rama o de fusionar una, **todos** los saltos preguntan primero,
+  mientras el documento siga abierto, y la pregunta incluye la primera de estas frases.
+
+Un salto es un solo paso de deshacer. **Deshacer Saltar al punto de control** devuelve el
+documento a como estaba justo antes del salto, y **Rehacer Saltar al punto de control**
+vuelve a hacer el salto. Saltar, deshacer y rehacer no añaden ni eliminan ningún punto de
+control.
+
+Para que un salto se pueda deshacer, la aplicación conserva lo que el salto reemplazó, y eso
+ocupa memoria. Tus dos últimos saltos se conservan siempre. Los saltos anteriores se
+conservan solo mientras todos los saltos conservados no ocupen juntos más de unos 133 MB.
+Cuando un salto nuevo supera ese límite, se descartan los saltos más antiguos, junto con
+todos los pasos de deshacer anteriores al salto más antiguo que permanece. Una grabación de
+timelapse pierde entonces también los fotogramas a los que ya no se puede llegar, y la
+aplicación te indica cuántos.
+
+Los puntos de control duran solo la sesión actual: no se guardan en el archivo del proyecto,
+y al cerrar el documento se descartan. Tienen su propio límite de memoria y, cuando se
+alcanza, se descartan primero los más antiguos. La lista muestra solo los puntos de control
+creados en la rama que está en pantalla (la rama principal cuenta como una rama); los de otra
+rama vuelven a aparecer en la lista cuando vuelves a ella.
+
+**Puntos de control…** aparece atenuado cuando la rama en pantalla no tiene ningún punto de
+control, mientras una reproducción de timelapse retiene el documento y mientras se está
+ejecutando una automatización. Si hay una selección flotante sin confirmar cuando eliges esa
+opción, o cuando ejecutas cualquiera de los dos comandos de conversión, primero se confirma
+la selección; si eso cambia algún píxel, es un paso de deshacer aparte. Si la aplicación
+pregunta **¿Sobrescribir píxeles existentes?** y respondes **Cancelar**, el comando se
+detiene ahí.

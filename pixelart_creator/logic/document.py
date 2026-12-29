@@ -1552,6 +1552,8 @@ class Document:
         Implements LOGIC-011. All ``refs`` must be top-level nodes of the
         frame. The group is inserted
         at the lowest selected index; children keep their relative order.
+        The group takes its stable ``layer_id`` here, when the command is
+        built, and keeps it across undo and redo.
 
         Raises:
             DocumentError: On an empty / non-top-level / out-of-range selection,
@@ -1574,6 +1576,7 @@ class Document:
             raise DocumentError(
                 f"group exceeds MAX_GROUP_NESTING_DEPTH ({MAX_GROUP_NESTING_DEPTH})"
             )
+        group.layer_id = self._mint_id()
         insert_at = indices[0]
 
         def _do() -> None:
@@ -2093,6 +2096,56 @@ class Document:
             palette.replace(saved_colors)
 
         return FunctionCommand(_do, _undo, label=label)
+
+    # -- whole-document exchange and size ---------------------------------
+
+    def exchange_state(self, other: "Document") -> None:
+        """Exchange the whole content of this document and ``other``.
+
+        Every attribute changes place, the colour mode, the palette object and
+        the layer-id counter included, except ``prefs``: a preference is not
+        document content and stays where it is. Only references move; no
+        object is copied or changed. The operation is its own inverse, so a
+        second call gives both documents back exactly what they held.
+
+        Args:
+            other: The document to exchange content with.
+        """
+        for name in Document.__slots__:
+            if name == "prefs":
+                continue
+            mine = getattr(self, name)
+            setattr(self, name, getattr(other, name))
+            setattr(other, name, mine)
+
+    def content_bytes(self) -> int:
+        """Return the bytes of the pixel and cell data the document holds.
+
+        Counted: the own pixels of every layer in every frame, every layer and
+        group mask at any depth, and every stored tilemap block, displayed and
+        logical, each block whole. Not counted: tileset images, the source a
+        smart layer mirrors and cached group composites. Nothing is copied or
+        changed.
+
+        Returns:
+            The total in bytes, uncompressed.
+        """
+        total = 0
+        for frame in self.frames:
+            total += sum(
+                layer.buffer.data.nbytes for layer in iter_layers(frame.layers)
+            )
+            for node in iter_masked_nodes(frame.layers):
+                assert node.mask is not None
+                total += node.mask.data.nbytes
+        for tilemap in self.tilemaps:
+            for tile_layer in tilemap.layers:
+                for chunks in (
+                    tile_layer._display_chunk_items(),
+                    tile_layer._logical_chunk_items(),
+                ):
+                    total += sum(chunk.nbytes for _key, chunk in chunks)
+        return total
 
     def __repr__(self) -> str:
         """Return a debug representation of the document's geometry and frames."""
