@@ -1,10 +1,11 @@
-"""CI-matrix SHAPE test for the ``quality-gate``, macOS and ``integration`` jobs
+"""CI-matrix SHAPE test for the ``quality-gate``, macOS, Linux and
+``integration`` jobs
 (remediation register; a later change extended it to ``integration``, decision
 batch 2026-08-16; brought to the post-revert flat-matrix truth by the
 hosted-runner revert that landed as d7daaa3; brought to the event-conditional
 ``setup``-job truth by the trigger-scoping change of 2026-09-01, PR #39; brought
 to the two-part macOS truth when the macOS suite stopped fitting the job time
-limit).
+limit, and to the two-part Linux truth when the Linux suite came close to it).
 
 Placed under ``testing/suites/deploy/`` (moved from ``tests/deploy/`` on
 2026-08-30, see ADR-0065) -- an owned surface (ADR-0043 §1 covers
@@ -13,10 +14,11 @@ this agent's surface too) -- but deliberately **NOT**
 ``@pytest.mark.integration``, same ruling and precedent as
 ``test_packaging_artifacts.py`` and ``test_run_ci_router.py`` already in this
 directory: no Docker, no Nginx, no network. It belongs in the default gate.
-Most of it is a read-only YAML parse; the cases that judge what a macOS step
-DOES run that step's own shell body under bash, in a throwaway folder, with
-``pytest`` replaced by a shell function, as ``test_installer_temp_root.py`` does
-for the installer workflow's steps.
+Most of it is a read-only YAML parse; the cases that judge what a step DOES run
+that step's own shell body under bash, in a throwaway folder, with ``pytest`` or
+``python`` replaced by a shell function, as ``test_installer_temp_root.py`` does
+for the installer workflow's steps. The cases that join coverage data use the
+real ``coverage`` on a throwaway package of a few lines.
 
 WHY THIS TEST EXISTS: ``ci.yml``'s cross-OS ``quality-gate`` matrix and its
 dedicated ``integration`` job are the two surfaces most likely to drift
@@ -36,24 +38,28 @@ list (``ubuntu-latest``, ``windows-latest``, ``macos-latest``) on
 required-check-gated. The two installer and constraints jobs live in their own
 workflow files and are not asserted on here.
 
-On a pull request the macOS work is THREE jobs:
+On a pull request the macOS work is THREE jobs, and so is the Linux work:
 
-* the ``macos-latest`` leg of ``quality-gate``, shown as ``macOS gates and tests
-  (part 1 of 2)``, which keeps every step of the leg and runs every other test
-  module;
-* ``macos-tests-part-2``, which runs the other modules after checking that no
-  test is left out of both parts or run in both;
-* ``macos-result``, a short job that carries the required name
-  ``quality-gate (macos-latest)``, needs both, runs ``always()`` and passes only
-  when both ended in success.
+* the ``macos-latest`` and ``ubuntu-latest`` legs of ``quality-gate``, shown as
+  ``macOS gates and tests (part 1 of 2)`` and ``Linux gates and tests (part 1 of
+  2)``, which keep every step of the leg and run every other test module;
+* ``macos-tests-part-2`` and ``linux-tests-part-2``, which run the other modules
+  after checking that no test is left out of both parts or run in both;
+* ``macos-result`` and ``linux-result``, short jobs that carry the required names
+  ``quality-gate (macos-latest)`` and ``quality-gate (ubuntu-latest)``, need both
+  parts, run ``always()`` and pass only when both ended in success.
+
+``linux-result`` also holds the client package's coverage gate: each Linux part
+hands over its raw coverage data, and the job joins exactly two sets and judges
+the joined figure.
 
 ``main``'s ruleset requires ``quality-gate (ubuntu-latest)``,
 ``quality-gate (windows-latest)``, ``quality-gate (macos-latest)`` and
 ``integration (ubuntu-latest)`` BY EXACT STRING with no bypass, and a required
 check that is skipped counts as passed. So the load-bearing assertions are that
 each of those four names is produced by exactly one job on a pull request, that
-no other trigger produces the macOS name at all, and that the job carrying it
-cannot be skipped or pass while either half failed.
+no other trigger produces the macOS or the Ubuntu name at all, and that the jobs
+carrying them cannot be skipped or pass while either half failed.
 
 A static parse cannot ask GitHub to evaluate an expression. Expressions are
 evaluated with ``scripts/run_ci_locally.py``'s evaluator, which implements
@@ -117,16 +123,37 @@ REQUIRED_CHECK_NAMES = (
     "integration (ubuntu-latest)",
 )
 MACOS_REQUIRED_NAME = "quality-gate (macos-latest)"
+LINUX_REQUIRED_NAME = "quality-gate (ubuntu-latest)"
+#: The required names that a result job carries, not a matrix leg.
+RESULT_REQUIRED_NAMES = (LINUX_REQUIRED_NAME, MACOS_REQUIRED_NAME)
 MACOS_PART_1_NAME = "macOS gates and tests (part 1 of 2)"
 MACOS_PART_2_NAME = "macOS tests (part 2 of 2)"
+LINUX_PART_1_NAME = "Linux gates and tests (part 1 of 2)"
+LINUX_PART_2_NAME = "Linux tests (part 2 of 2)"
 #: Every trigger of the workflow that is not ``pull_request``.
 OTHER_EVENTS = ("push", "workflow_dispatch")
 
-PART_2_JOB = "macos-tests-part-2"
-RESULT_JOB = "macos-result"
+MACOS_PART_2_JOB = "macos-tests-part-2"
+MACOS_RESULT_JOB = "macos-result"
+LINUX_PART_2_JOB = "linux-tests-part-2"
+LINUX_RESULT_JOB = "linux-result"
+PART_2_JOBS = (MACOS_PART_2_JOB, LINUX_PART_2_JOB)
 TEST_STEP = "Tests (pytest, headless, parallel, with coverage XML)"
 PART_2_TEST_STEP = TEST_STEP + ", part 2 of 2"
-COMPLETENESS_STEP = "The two macOS parts hold every test exactly once"
+COMPLETENESS_STEPS = {
+    MACOS_PART_2_JOB: "The two macOS parts hold every test exactly once",
+    LINUX_PART_2_JOB: "The two Linux parts hold every test exactly once",
+}
+#: ``(job, part number)`` of the two steps that hand over Linux coverage data.
+LINUX_UPLOADS = (("quality-gate", 1), (LINUX_PART_2_JOB, 2))
+LEG_GATE_STEP = "Coverage gate — client package (>=90 line / >=80 branch, S13)"
+JOINED_GATE_STEP = (
+    "Coverage gate — client package, both parts joined (>=90 line / >=80 branch, S13)"
+)
+DOWNLOAD_STEP = "Take the coverage data of both Linux parts"
+GATE_COMMAND = (
+    "python scripts/coverage_gate.py --xml coverage.xml --line 90 --branch 80"
+)
 MARKERS = "not slow and not gpu and not cloud_live and not assistant_live"
 MARKER_EXPRESSION = MARKERS + " and not integration"
 #: Every result of a needed job that GitHub can report.
@@ -224,46 +251,128 @@ def required_name_problems(doc: dict) -> list[str]:
                 f"({by}), not exactly one"
             )
     for event in OTHER_EVENTS:
-        by = [
-            j for name, j, _ in _check_names(doc, event) if name == MACOS_REQUIRED_NAME
-        ]
-        if by:
-            problems.append(
-                f"{MACOS_REQUIRED_NAME!r} is named by {by} on {event}, where a "
-                "skipped job would count as a passed required check"
-            )
+        for required in RESULT_REQUIRED_NAMES:
+            by = [j for name, j, _ in _check_names(doc, event) if name == required]
+            if by:
+                problems.append(
+                    f"{required!r} is named by {by} on {event}, where a skipped "
+                    "job would count as a passed required check"
+                )
     return problems
 
 
-def result_job_problems(doc: dict) -> list[str]:
-    """What is wrong with the job that reports the macOS required check."""
-    job = doc["jobs"].get(RESULT_JOB)
-    if job is None:
-        return [f"there is no job {RESULT_JOB!r}"]
+def _common_result_problems(job_id: str, job: dict, part_2_job: str) -> list[str]:
+    """What both result jobs must hold: they always run and need both parts."""
     problems = []
     condition = " ".join(str(job.get("if")).split())
     expected = "${{ always() && github.event_name == 'pull_request' }}"
     if condition != expected:
-        problems.append(f"{RESULT_JOB}: if is {condition!r}, not {expected!r}")
+        problems.append(f"{job_id}: if is {condition!r}, not {expected!r}")
     needs = job.get("needs") or []
     needs = [needs] if isinstance(needs, str) else list(needs)
-    if sorted(needs) != sorted(["quality-gate", PART_2_JOB]):
-        problems.append(f"{RESULT_JOB}: needs is {needs!r}, not both macOS parts")
+    if sorted(needs) != sorted(["quality-gate", part_2_job]):
+        problems.append(f"{job_id}: needs is {needs!r}, not both parts")
     if job.get("timeout-minutes") != EXPECTED_QUALITY_GATE_JOB_TIMEOUT_MINUTES:
-        problems.append(f"{RESULT_JOB}: does not keep the job time limit")
+        problems.append(f"{job_id}: does not keep the job time limit")
     if "continue-on-error" in job or any(
-        "continue-on-error" in s for s in job["steps"]
+        "continue-on-error" in s for s in job.get("steps") or []
     ):
-        problems.append(f"{RESULT_JOB}: sets continue-on-error")
+        problems.append(f"{job_id}: sets continue-on-error")
+    return problems
+
+
+def _results_env(part_2_job: str) -> dict[str, str]:
+    return {
+        "QUALITY_GATE_RESULT": "${{ needs.quality-gate.result }}",
+        "PART_2_RESULT": "${{ needs." + part_2_job + ".result }}",
+    }
+
+
+def result_job_problems(doc: dict) -> list[str]:
+    """What is wrong with the job that reports the macOS required check."""
+    job = doc["jobs"].get(MACOS_RESULT_JOB)
+    if job is None:
+        return [f"there is no job {MACOS_RESULT_JOB!r}"]
+    problems = _common_result_problems(MACOS_RESULT_JOB, job, MACOS_PART_2_JOB)
     steps = job.get("steps") or []
     if len(steps) != 1 or "if" in steps[0]:
-        problems.append(f"{RESULT_JOB}: must hold one unconditional step")
-    elif steps[0].get("env") != {
-        "QUALITY_GATE_RESULT": "${{ needs.quality-gate.result }}",
-        "PART_2_RESULT": "${{ needs." + PART_2_JOB + ".result }}",
-    }:
-        problems.append(f"{RESULT_JOB}: the step does not read both results")
+        problems.append(f"{MACOS_RESULT_JOB}: must hold one unconditional step")
+    elif steps[0].get("env") != _results_env(MACOS_PART_2_JOB):
+        problems.append(f"{MACOS_RESULT_JOB}: the step does not read both results")
     return problems
+
+
+def _upload_problems(doc: dict) -> list[str]:
+    """What is wrong with how the two Linux parts hand over their data."""
+    problems = []
+    for job_id, part in LINUX_UPLOADS:
+        steps = doc["jobs"].get(job_id, {}).get("steps") or []
+        uploads = [
+            (at, step)
+            for at, step in enumerate(steps)
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        ]
+        if len(uploads) != 1:
+            problems.append(f"{job_id}: {len(uploads)} upload steps, not one")
+            continue
+        at, step = uploads[0]
+        wanted = {
+            "name": f"linux-coverage-part-{part}",
+            "path": ".coverage",
+            "include-hidden-files": True,
+            "if-no-files-found": "error",
+            "retention-days": 30,
+            "overwrite": True,
+        }
+        if step.get("with") != wanted:
+            problems.append(f"{job_id}: the upload is {step.get('with')!r}")
+        tests = [
+            i
+            for i, s in enumerate(steps)
+            if str(s.get("name", "")).startswith(TEST_STEP)
+        ]
+        if tests != [at - 1]:
+            problems.append(f"{job_id}: the upload does not follow the test step")
+    return problems
+
+
+def linux_result_problems(doc: dict) -> list[str]:
+    """What is wrong with the job that reports the Ubuntu required check."""
+    job = doc["jobs"].get(LINUX_RESULT_JOB)
+    if job is None:
+        return [f"there is no job {LINUX_RESULT_JOB!r}"]
+    problems = _common_result_problems(LINUX_RESULT_JOB, job, LINUX_PART_2_JOB)
+    steps = job.get("steps") or []
+    named = {step.get("name"): step for step in steps}
+
+    download = named.get(DOWNLOAD_STEP, {})
+    if not str(download.get("uses", "")).startswith("actions/download-artifact@"):
+        problems.append(f"{LINUX_RESULT_JOB}: does not download the parts' data")
+    elif download.get("with") != {
+        "pattern": "linux-coverage-part-*",
+        "path": "coverage/parts",
+    }:
+        problems.append(f"{LINUX_RESULT_JOB}: downloads {download.get('with')!r}")
+
+    gate = named.get(JOINED_GATE_STEP)
+    if gate is None:
+        problems.append(f"{LINUX_RESULT_JOB}: the joined coverage step is missing")
+    else:
+        lines = [line.strip() for line in str(gate.get("run", "")).splitlines()]
+        lines = [line for line in lines if line]
+        if not lines or lines[-1] != GATE_COMMAND:
+            problems.append(f"{LINUX_RESULT_JOB}: does not end in the coverage gate")
+        if "if" in gate or "if" in download:
+            problems.append(f"{LINUX_RESULT_JOB}: the coverage steps are conditional")
+
+    last = steps[-1] if steps else {}
+    if last.get("if") != "${{ always() }}" or last.get("env") != _results_env(
+        LINUX_PART_2_JOB
+    ):
+        problems.append(
+            f"{LINUX_RESULT_JOB}: the last step does not always read both results"
+        )
+    return problems + _upload_problems(doc)
 
 
 def _step(doc: dict, job_id: str, name: str) -> dict:
@@ -372,9 +481,9 @@ def test_quality_gate_and_integration_name_templates_render_pinned_check_names()
     rename of a job's ``name:`` template, or a change to how
     ``${{ matrix.os }}`` is substituted into it, would silently block every
     future pull request from merging forever (the PR that fixed the naming
-    would itself be unable to merge). The Linux and Windows names are matrix
-    legs of ``quality-gate``; the macOS leg carries the name of its part, and
-    the required macOS name belongs to ``macos-result``."""
+    would itself be unable to merge). The Windows name is a matrix leg of
+    ``quality-gate``; the Ubuntu and macOS legs carry the names of their parts,
+    and their required names belong to ``linux-result`` and ``macos-result``."""
     data = _load_ci_yaml()
 
     template = data["jobs"]["quality-gate"]["name"]
@@ -383,16 +492,21 @@ def test_quality_gate_and_integration_name_templates_render_pinned_check_names()
         for os_value in EXPECTED_QUALITY_GATE_OS_LIST_PULL_REQUEST
     }
     assert rendered == {
-        "ubuntu-latest": "quality-gate (ubuntu-latest)",
+        "ubuntu-latest": LINUX_PART_1_NAME,
         "windows-latest": "quality-gate (windows-latest)",
         "macos-latest": MACOS_PART_1_NAME,
     }
     assert _render_name(template, "push", "windows-latest") == (
         "quality-gate (windows-latest)"
     )
-    assert data["jobs"][PART_2_JOB]["name"] == MACOS_PART_2_NAME
-    result_name = data["jobs"][RESULT_JOB]["name"]
-    assert _render_name(result_name, "pull_request", "") == MACOS_REQUIRED_NAME
+    assert data["jobs"][MACOS_PART_2_JOB]["name"] == MACOS_PART_2_NAME
+    assert data["jobs"][LINUX_PART_2_JOB]["name"] == LINUX_PART_2_NAME
+    for job_id, required in (
+        (MACOS_RESULT_JOB, MACOS_REQUIRED_NAME),
+        (LINUX_RESULT_JOB, LINUX_REQUIRED_NAME),
+    ):
+        result_name = data["jobs"][job_id]["name"]
+        assert _render_name(result_name, "pull_request", "") == required
 
     integration_name = data["jobs"]["integration"]["name"]
     assert integration_name == "integration (ubuntu-latest)", (
@@ -411,46 +525,110 @@ def test_the_macos_required_check_needs_both_parts_and_always_runs():
     assert result_job_problems(_load_ci_yaml()) == []
 
 
-def _drop_always(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["if"] = "${{ github.event_name == 'pull_request' }}"
+def test_the_ubuntu_required_check_needs_both_parts_and_gates_coverage():
+    assert linux_result_problems(_load_ci_yaml()) == []
 
 
-def _drop_part_2_from_needs(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["needs"] = ["quality-gate"]
+def _drop_always(doc: dict, result_job: str, part_2_job: str) -> None:
+    doc["jobs"][result_job]["if"] = "${{ github.event_name == 'pull_request' }}"
 
 
-def _drop_part_1_from_needs(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["needs"] = [PART_2_JOB]
+def _drop_part_2_from_needs(doc: dict, result_job: str, part_2_job: str) -> None:
+    doc["jobs"][result_job]["needs"] = ["quality-gate"]
 
 
-def _continue_on_error(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["continue-on-error"] = True
+def _drop_part_1_from_needs(doc: dict, result_job: str, part_2_job: str) -> None:
+    doc["jobs"][result_job]["needs"] = [part_2_job]
 
 
-def _part_2_result_not_read(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["steps"][0]["env"]["PART_2_RESULT"] = "success"
+def _continue_on_error(doc: dict, result_job: str, part_2_job: str) -> None:
+    doc["jobs"][result_job]["continue-on-error"] = True
 
 
-def _drop_the_time_limit(doc: dict) -> None:
-    del doc["jobs"][RESULT_JOB]["timeout-minutes"]
+def _part_2_result_not_read(doc: dict, result_job: str, part_2_job: str) -> None:
+    doc["jobs"][result_job]["steps"][-1]["env"]["PART_2_RESULT"] = "success"
+
+
+def _drop_the_time_limit(doc: dict, result_job: str, part_2_job: str) -> None:
+    del doc["jobs"][result_job]["timeout-minutes"]
+
+
+SHARED_PLANTS = [
+    _drop_always,
+    _drop_part_2_from_needs,
+    _drop_part_1_from_needs,
+    _continue_on_error,
+    _part_2_result_not_read,
+    _drop_the_time_limit,
+]
+
+
+@pytest.mark.parametrize("plant", SHARED_PLANTS, ids=lambda f: f.__name__.lstrip("_"))
+def test_a_macos_check_that_could_pass_wrongly_is_reported(plant):
+    doc = copy.deepcopy(_load_ci_yaml())
+    plant(doc, MACOS_RESULT_JOB, MACOS_PART_2_JOB)
+    assert result_job_problems(doc) != []
+
+
+@pytest.mark.parametrize("plant", SHARED_PLANTS, ids=lambda f: f.__name__.lstrip("_"))
+def test_a_ubuntu_check_that_could_pass_wrongly_is_reported(plant):
+    doc = copy.deepcopy(_load_ci_yaml())
+    plant(doc, LINUX_RESULT_JOB, LINUX_PART_2_JOB)
+    assert linux_result_problems(doc) != []
+
+
+def _drop_step(doc: dict, job_id: str, name: str) -> None:
+    doc["jobs"][job_id]["steps"].remove(_step(doc, job_id, name))
+
+
+def _coverage_step_removed(doc: dict) -> None:
+    _drop_step(doc, LINUX_RESULT_JOB, JOINED_GATE_STEP)
+
+
+def _coverage_gate_not_run(doc: dict) -> None:
+    step = _step(doc, LINUX_RESULT_JOB, JOINED_GATE_STEP)
+    step["run"] = step["run"].replace(GATE_COMMAND, "echo judged")
+
+
+def _coverage_threshold_lowered(doc: dict) -> None:
+    step = _step(doc, LINUX_RESULT_JOB, JOINED_GATE_STEP)
+    step["run"] = step["run"].replace("--line 90", "--line 80")
+
+
+def _download_removed(doc: dict) -> None:
+    _drop_step(doc, LINUX_RESULT_JOB, DOWNLOAD_STEP)
+
+
+def _results_read_only_on_success(doc: dict) -> None:
+    del doc["jobs"][LINUX_RESULT_JOB]["steps"][-1]["if"]
+
+
+def _part_1_hands_over_nothing(doc: dict) -> None:
+    _drop_step(doc, "quality-gate", "Hand over the coverage data of Linux part 1")
+
+
+def _part_2_data_cannot_be_written_again(doc: dict) -> None:
+    name = "Hand over the coverage data of Linux part 2"
+    del _step(doc, LINUX_PART_2_JOB, name)["with"]["overwrite"]
 
 
 @pytest.mark.parametrize(
     "plant",
     [
-        _drop_always,
-        _drop_part_2_from_needs,
-        _drop_part_1_from_needs,
-        _continue_on_error,
-        _part_2_result_not_read,
-        _drop_the_time_limit,
+        _coverage_step_removed,
+        _coverage_gate_not_run,
+        _coverage_threshold_lowered,
+        _download_removed,
+        _results_read_only_on_success,
+        _part_1_hands_over_nothing,
+        _part_2_data_cannot_be_written_again,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
-def test_a_macos_check_that_could_pass_wrongly_is_reported(plant):
+def test_a_coverage_gate_that_could_be_lost_is_reported(plant):
     doc = copy.deepcopy(_load_ci_yaml())
     plant(doc)
-    assert result_job_problems(doc) != []
+    assert linux_result_problems(doc) != []
 
 
 def _leg_takes_the_required_name_back(doc: dict) -> None:
@@ -458,11 +636,19 @@ def _leg_takes_the_required_name_back(doc: dict) -> None:
 
 
 def _result_job_named_on_every_event(doc: dict) -> None:
-    doc["jobs"][RESULT_JOB]["name"] = MACOS_REQUIRED_NAME
+    doc["jobs"][MACOS_RESULT_JOB]["name"] = MACOS_REQUIRED_NAME
 
 
 def _result_job_removed(doc: dict) -> None:
-    del doc["jobs"][RESULT_JOB]
+    del doc["jobs"][MACOS_RESULT_JOB]
+
+
+def _linux_result_job_named_on_every_event(doc: dict) -> None:
+    doc["jobs"][LINUX_RESULT_JOB]["name"] = LINUX_REQUIRED_NAME
+
+
+def _linux_result_job_removed(doc: dict) -> None:
+    del doc["jobs"][LINUX_RESULT_JOB]
 
 
 @pytest.mark.parametrize(
@@ -471,6 +657,8 @@ def _result_job_removed(doc: dict) -> None:
         _leg_takes_the_required_name_back,
         _result_job_named_on_every_event,
         _result_job_removed,
+        _linux_result_job_named_on_every_event,
+        _linux_result_job_removed,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
@@ -480,24 +668,36 @@ def test_a_required_name_without_exactly_one_producer_is_reported(plant):
     assert required_name_problems(doc) != []
 
 
-def test_only_the_macos_leg_is_given_a_part_number():
-    """The Linux and Windows legs pass no module to pytest: the whole suite."""
-    value = _step(_load_ci_yaml(), "quality-gate", TEST_STEP)["env"]["MACOS_TEST_PART"]
+def test_the_ubuntu_and_macos_legs_are_given_a_part_number():
+    """The Windows leg passes no module to pytest: the whole suite."""
+    value = _step(_load_ci_yaml(), "quality-gate", TEST_STEP)["env"]["TEST_PART"]
     runner = _load_runner()
     parts = {
         os_value: runner.resolve_string(value, {"matrix": {"os": os_value}})
         for os_value in EXPECTED_QUALITY_GATE_OS_LIST_PULL_REQUEST
     }
-    assert parts == {"ubuntu-latest": "", "windows-latest": "", "macos-latest": "1"}
+    assert parts == {"ubuntu-latest": "1", "windows-latest": "", "macos-latest": "1"}
 
 
-def test_the_part_2_job_repeats_the_macos_leg():
+@pytest.mark.parametrize(
+    ("part_2_job", "runs_on", "repeated"),
+    [
+        (MACOS_PART_2_JOB, "macos-latest", ()),
+        (
+            LINUX_PART_2_JOB,
+            "ubuntu-latest",
+            ("Install Qt runtime OS libraries (Ubuntu)",),
+        ),
+    ],
+    ids=["macos", "linux"],
+)
+def test_the_part_2_job_repeats_its_leg(part_2_job, runs_on, repeated):
     data = _load_ci_yaml()
     leg = data["jobs"]["quality-gate"]
-    part_2 = data["jobs"][PART_2_JOB]
+    part_2 = data["jobs"][part_2_job]
 
     assert part_2["if"] == "${{ github.event_name == 'pull_request' }}"
-    assert part_2["runs-on"] == "macos-latest"
+    assert part_2["runs-on"] == runs_on
     assert part_2["timeout-minutes"] == EXPECTED_QUALITY_GATE_JOB_TIMEOUT_MINUTES
     assert part_2["defaults"] == leg["defaults"]
     assert "continue-on-error" not in part_2
@@ -507,30 +707,34 @@ def test_the_part_2_job_repeats_the_macos_leg():
         "Checkout",
         "Set up Python (pinned via .python-version)",
         "Install project (runtime + dev) from manifest",
+        *repeated,
     ):
-        mine = _step(data, PART_2_JOB, name)
+        mine = _step(data, part_2_job, name)
         theirs = _step(data, "quality-gate", name)
         for key in ("uses", "with", "run"):
             assert mine.get(key) == theirs.get(key), (name, key)
-    assert _step(data, PART_2_JOB, "Checkout")["with"] == {"fetch-depth": 0}
+    assert _step(data, part_2_job, "Checkout")["with"] == {"fetch-depth": 0}
 
     leg_tests = _step(data, "quality-gate", TEST_STEP)
-    part_tests = _step(data, PART_2_JOB, PART_2_TEST_STEP)
+    part_tests = _step(data, part_2_job, PART_2_TEST_STEP)
     assert part_tests["run"] == leg_tests["run"]
-    assert part_tests["env"] == {**leg_tests["env"], "MACOS_TEST_PART": "2"}
+    assert part_tests["env"] == {**leg_tests["env"], "TEST_PART": "2"}
     assert "if" not in part_tests
 
     names = [step.get("name") for step in part_2["steps"]]
-    assert names.index(COMPLETENESS_STEP) < names.index(PART_2_TEST_STEP)
+    completeness = COMPLETENESS_STEPS[part_2_job]
+    assert names.index(completeness) < names.index(PART_2_TEST_STEP)
 
 
 def test_the_two_parts_use_one_selection_and_one_marker_expression():
     data = _load_ci_yaml()
     tests = _step(data, "quality-gate", TEST_STEP)["run"]
-    check = _step(data, PART_2_JOB, COMPLETENESS_STEP)["run"]
+    checks = [_step(data, job, COMPLETENESS_STEPS[job])["run"] for job in PART_2_JOBS]
 
-    assert _selection_block(check) == _selection_block(tests)
-    for script in (tests, check):
+    # One body for both platforms, so the cases below that run it cover both.
+    assert checks[0] == checks[1]
+    assert _selection_block(checks[0]) == _selection_block(tests)
+    for script in (tests, checks[0]):
         assert re.findall(r' -m "([^"]*)"', script) == [MARKER_EXPRESSION]
         for narrowing in (" -k ", "--deselect", "--ignore", "||  true", "|| true"):
             assert narrowing not in script
@@ -539,7 +743,7 @@ def test_the_two_parts_use_one_selection_and_one_marker_expression():
 
 def test_the_macos_shell_needs_nothing_newer_than_bash_3_2():
     data = _load_ci_yaml()
-    for job_id in ("quality-gate", PART_2_JOB):
+    for job_id in ("quality-gate", *PART_2_JOBS):
         for step in data["jobs"][job_id]["steps"]:
             found = re.search(
                 r"\b(mapfile|readarray|declare -A|local -n)\b|\$\{\w+(,,|\^\^)",
@@ -549,7 +753,7 @@ def test_the_macos_shell_needs_nothing_newer_than_bash_3_2():
 
 
 # --------------------------------------------------------------------------- #
-# Running the macOS steps' own bodies
+# Running the steps' own bodies
 # --------------------------------------------------------------------------- #
 #: The throwaway project's modules, in the order the selection sorts them.
 SAMPLE_MODULES = (
@@ -578,6 +782,15 @@ def _project(tmp_path: Path, modules: tuple[str, ...]) -> Path:
     return project
 
 
+def _clean_env() -> dict[str, str]:
+    """This process's environment without what CI or a coverage run adds to it."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key != "GITHUB_ACTIONS" and not key.startswith(("COVERAGE_", "COV_"))
+    }
+
+
 def _run_bash(
     tmp_path: Path, project: Path, script: str, env_extra: dict[str, str]
 ) -> subprocess.CompletedProcess:
@@ -587,8 +800,7 @@ def _run_bash(
         pytest.fail("no usable bash found: " + "; ".join(looked), pytrace=False)
     body = tmp_path / "step.sh"
     body.write_bytes(script.encode("utf-8"))
-    env = dict(os.environ)
-    env.pop("GITHUB_ACTIONS", None)
+    env = _clean_env()
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     env["CI_TEMP_ROOT"] = tmp_path.as_posix()
     env.update(env_extra)
@@ -637,18 +849,12 @@ def _modules_passed(
 @pytest.mark.parametrize(
     ("env_extra", "expected"),
     [
-        ({"MACOS_TEST_PART": "", "GITHUB_ACTIONS": "true"}, []),
-        ({"MACOS_TEST_PART": "1"}, []),
-        (
-            {"MACOS_TEST_PART": "1", "GITHUB_ACTIONS": "true"},
-            list(SORTED_MODULES[0::2]),
-        ),
-        (
-            {"MACOS_TEST_PART": "2", "GITHUB_ACTIONS": "true"},
-            list(SORTED_MODULES[1::2]),
-        ),
+        ({"TEST_PART": "", "GITHUB_ACTIONS": "true"}, []),
+        ({"TEST_PART": "1"}, []),
+        ({"TEST_PART": "1", "GITHUB_ACTIONS": "true"}, list(SORTED_MODULES[0::2])),
+        ({"TEST_PART": "2", "GITHUB_ACTIONS": "true"}, list(SORTED_MODULES[1::2])),
     ],
-    ids=["linux-or-windows-leg", "local-run", "part-1", "part-2"],
+    ids=["windows-leg", "local-run", "part-1", "part-2"],
 )
 def test_the_test_step_passes_pytest_the_modules_of_its_part(
     tmp_path, env_extra, expected
@@ -659,7 +865,7 @@ def test_the_test_step_passes_pytest_the_modules_of_its_part(
 
 
 def test_an_empty_part_fails_and_never_runs_another_selection(tmp_path):
-    env_extra = {"MACOS_TEST_PART": "2", "GITHUB_ACTIONS": "true"}
+    env_extra = {"TEST_PART": "2", "GITHUB_ACTIONS": "true"}
     done, passed = _modules_passed(tmp_path, env_extra, ("a/test_one.py",))
     assert done.returncode == 1, done.stdout + done.stderr
     assert passed is None, "pytest ran although the part held no module"
@@ -691,7 +897,8 @@ def _completeness(
     in_every_part: str = "",
     script_edit: tuple[str, str] | None = None,
 ) -> subprocess.CompletedProcess:
-    script = _step(_load_ci_yaml(), PART_2_JOB, COMPLETENESS_STEP)["run"]
+    step_name = COMPLETENESS_STEPS[MACOS_PART_2_JOB]
+    script = _step(_load_ci_yaml(), MACOS_PART_2_JOB, step_name)["run"]
     if script_edit is not None:
         old, new = script_edit
         assert script.count(old) == 1, old
@@ -736,12 +943,13 @@ def test_a_test_in_both_parts_fails_the_completeness_step(tmp_path):
     assert "in both parts: 1" in done.stdout
 
 
+@pytest.mark.parametrize("result_job", [MACOS_RESULT_JOB, LINUX_RESULT_JOB])
 @pytest.mark.parametrize("part_2", JOB_RESULTS)
 @pytest.mark.parametrize("part_1", JOB_RESULTS)
-def test_the_macos_check_passes_only_when_both_parts_succeeded(
-    tmp_path, part_1, part_2
+def test_a_result_job_passes_only_when_both_parts_succeeded(
+    tmp_path, part_1, part_2, result_job
 ):
-    script = _load_ci_yaml()["jobs"][RESULT_JOB]["steps"][0]["run"]
+    script = _load_ci_yaml()["jobs"][result_job]["steps"][-1]["run"]
     done = _run_bash(
         tmp_path,
         tmp_path,
@@ -751,6 +959,83 @@ def test_the_macos_check_passes_only_when_both_parts_succeeded(
     expected = 0 if (part_1, part_2) == ("success", "success") else 1
     assert done.returncode == expected, done.stdout + done.stderr
     assert part_1 in done.stdout and part_2 in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("env_extra", "judged"),
+    [({"GITHUB_ACTIONS": "true"}, False), ({}, True)],
+    ids=["in-ci", "on-one-machine"],
+)
+def test_the_leg_judges_client_coverage_only_outside_ci(tmp_path, env_extra, judged):
+    """In CI the leg holds half of the suite; on one machine it holds all of it."""
+    script = _step(_load_ci_yaml(), "quality-gate", LEG_GATE_STEP)["run"]
+    stub = 'python() { echo "python $*"; }\n'
+    done = _run_bash(tmp_path, tmp_path, stub + script, env_extra)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (GATE_COMMAND in done.stdout) is judged
+
+
+#: A package of one branch: each value of ``flag`` covers one side of it.
+_SAMPLE_PACKAGE = b"""\
+def pick(flag):
+    if flag:
+        value = "first"
+    else:
+        value = "second"
+    return value
+"""
+
+
+def _joined_gate(tmp_path: Path, flags: tuple[str, ...]) -> subprocess.CompletedProcess:
+    """Measure one data set per flag, then run the joining step's own body."""
+    project = tmp_path / "project"
+    (project / "pkg").mkdir(parents=True)
+    (project / "scripts").mkdir()
+    (project / "pyproject.toml").write_bytes(
+        b'[tool.coverage.run]\nbranch = true\nsource = ["pkg"]\n'
+    )
+    (project / "pkg" / "__init__.py").write_bytes(b"")
+    (project / "pkg" / "sample.py").write_bytes(_SAMPLE_PACKAGE)
+    (project / "run_part.py").write_bytes(
+        b"import sys\n\nfrom pkg.sample import pick\n\npick(sys.argv[1] == '1')\n"
+    )
+    gate = REPO_ROOT / "scripts" / "coverage_gate.py"
+    (project / "scripts" / "coverage_gate.py").write_bytes(gate.read_bytes())
+    for number, flag in enumerate(flags, start=1):
+        folder = project / "coverage" / "parts" / f"linux-coverage-part-{number}"
+        folder.mkdir(parents=True)
+        env = _clean_env()
+        env["COVERAGE_FILE"] = str(folder / ".coverage")
+        subprocess.run(
+            [sys.executable, "-m", "coverage", "run", "run_part.py", flag],
+            cwd=str(project),
+            env=env,
+            timeout=90,
+            check=True,
+        )
+    script = _step(_load_ci_yaml(), LINUX_RESULT_JOB, JOINED_GATE_STEP)["run"]
+    return _run_bash(tmp_path, project, script, {})
+
+
+def test_two_parts_that_each_fall_short_pass_the_gate_joined(tmp_path):
+    done = _joined_gate(tmp_path, ("1", "2"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "coverage data sets that arrived: 2" in done.stdout
+    assert '"line_pct": 100.0' in done.stdout
+
+
+def test_two_parts_that_cover_the_same_side_fail_the_gate(tmp_path):
+    done = _joined_gate(tmp_path, ("1", "1"))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "below threshold" in done.stderr
+
+
+@pytest.mark.parametrize("flags", [(), ("1",), ("1", "2", "1")], ids=len)
+def test_any_other_number_of_data_sets_than_two_fails_the_check(tmp_path, flags):
+    done = _joined_gate(tmp_path, flags)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"exactly 2 Linux parts, found {len(flags)}" in done.stdout
+    assert "line_pct" not in done.stdout
 
 
 # EXPECTATION for the `integration` job's runs-on target -- post-revert
