@@ -22,7 +22,7 @@ What the tests expect of the product beyond its labels:
 * the dialog lists one row per checkpoint in an item view, and Return on the
   current row jumps to it;
 * the question before a jump and the notice of a failure are ``QMessageBox``
-  boxes;
+  boxes; a box built to be run with ``exec`` is titled with ``setWindowTitle``;
 * the undo entry of a conversion and the entry of a jump
   (``ui/commands.CheckpointJumpCommand``) carry ``checkpoint_id``;
 * the two limits are read from their module attributes at the time they are
@@ -112,6 +112,12 @@ _NO_CHECKPOINT = (
 _OPEN = "\u27e6"
 _CLOSE = "\u27e7"
 
+#: On macOS a message box was measured to read back an empty window title, so
+#: there the words the product handed to ``setWindowTitle`` are taken instead.
+_BOX_KEEPS_TITLE = sys.platform != "darwin"
+#: The dynamic property a box keeps those words in.
+_GIVEN_TITLE = "titleGivenByTheProduct"
+
 Saved = Dict[str, Any]
 
 
@@ -139,6 +145,11 @@ def boxes(monkeypatch) -> _Boxes:
     """Answer every ``QMessageBox`` at once, by ``confirm``, and record it."""
     seen = _Boxes()
     button = QMessageBox.StandardButton
+    real_set_title = QMessageBox.setWindowTitle
+
+    def _set_title(box: QMessageBox, title: str) -> None:
+        box.setProperty(_GIVEN_TITLE, title)
+        real_set_title(box, title)
 
     def _static(parent: Any, title: str, text: str, *args: Any, **kwargs: Any):
         offered = kwargs.get("buttons", args[0] if args else button.Ok)
@@ -151,7 +162,11 @@ def boxes(monkeypatch) -> _Boxes:
 
     def _exec(box: QMessageBox) -> int:
         body = "\n".join(t for t in (box.text(), box.informativeText()) if t)
-        seen.record(box.windowTitle(), body)
+        if _BOX_KEEPS_TITLE:
+            title = box.windowTitle()
+        else:
+            title = box.property(_GIVEN_TITLE) or ""
+        seen.record(title, body)
         role = QMessageBox.ButtonRole
         yes = (role.AcceptRole, role.YesRole, role.DestructiveRole, role.ApplyRole)
         no = (role.RejectRole, role.NoRole)
@@ -163,6 +178,7 @@ def boxes(monkeypatch) -> _Boxes:
 
     for name in ("question", "warning", "information", "critical"):
         monkeypatch.setattr(QMessageBox, name, staticmethod(_static))
+    monkeypatch.setattr(QMessageBox, "setWindowTitle", _set_title)
     monkeypatch.setattr(QMessageBox, "exec", _exec)
     return seen
 
