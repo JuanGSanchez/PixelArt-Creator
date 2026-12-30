@@ -91,7 +91,9 @@ from pixelart_creator.logic.document import (
     LayerNode,
     iter_layers,
 )
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
+from pixelart_creator.logic.removed_pixels import display_colors
 from pixelart_creator.logic.selection import (
     FloatingSelection,
     FloatMode,
@@ -335,16 +337,48 @@ class _BufferPixmapItem(QGraphicsPixmapItem):
         clamped = np.clip(idx, 0, len(self._palette) - 1)
         self._display[y : y + h, x : x + w] = lut[clamped]
 
-    def sync_region(self, rect: QRectF) -> None:
-        """Re-derive the indexed display over ``rect`` (no-op for RGBA)."""
-        if self._buffer.mode is ColorMode.RGBA:
-            return
+    def _clipped(self, rect: QRectF) -> Tuple[int, int, int, int]:
+        """Return ``rect`` as ``(x0, y0, x1, y1)`` pixel bounds on the buffer."""
         x0 = max(0, int(math.floor(rect.left())))
         y0 = max(0, int(math.floor(rect.top())))
         x1 = min(self._buffer.width, int(math.ceil(rect.right())))
         y1 = min(self._buffer.height, int(math.ceil(rect.bottom())))
+        return x0, y0, x1, y1
+
+    def sync_region(self, rect: QRectF) -> None:
+        """Re-derive the indexed display over ``rect`` (no-op for RGBA)."""
+        if self._buffer.mode is ColorMode.RGBA:
+            return
+        x0, y0, x1, y1 = self._clipped(rect)
         if x1 > x0 and y1 > y0:
             self._sync_indexed(x0, y0, x1 - x0, y1 - y0)
+
+    def take_palette(
+        self,
+        palette_colors: List[Tuple[int, int, int, int]],
+        covered: QRectF,
+    ) -> None:
+        """Resolve indices through ``palette_colors`` from now on.
+
+        The caller re-derives ``covered`` itself. The whole picture is re-derived
+        here only when an existing colour changed, or when entries came or went
+        and a pixel outside ``covered`` holds one of their numbers.
+        """
+        before, self._palette = self._palette, list(palette_colors)
+        if self._buffer.mode is ColorMode.RGBA:
+            return
+        common = min(len(before), len(self._palette))
+        if before[:common] == self._palette[:common]:
+            # A number from ``common`` upwards is the only one that looks
+            # different now (one past the end shows the last colour).
+            holds = self._buffer.data >= common
+            x0, y0, x1, y1 = self._clipped(covered)
+            if x1 > x0 and y1 > y0:
+                holds[y0:y1, x0:x1] = False
+            if not holds.any():
+                return
+        self._sync_indexed(0, 0, self._buffer.width, self._buffer.height)
+        self.update()
 
     def current_image(self) -> QImage:
         """Return the live display image (shared with the tiled-preview item)."""
@@ -1028,9 +1062,9 @@ class CanvasScene(QGraphicsScene):
         #: scene; the shell overrides via :meth:`set_surface_roles`.
         self._workspace_color = QColor(_DEFAULT_WORKSPACE)
         self._border_color = QColor(_DEFAULT_BORDER)
-        self._item = _BufferPixmapItem(
-            self._display_source(), document.palette.colors()
-        )
+        #: The document palette as last read; a preview's colours do not count.
+        self._palette_seen: List[RGBA] = document.palette.colors()
+        self._item = _BufferPixmapItem(self._display_source(), self._palette_seen)
         self.addItem(self._item)
         self._preview_item: Optional[QGraphicsLineItem] = None
         self._shape_preview: Optional[QGraphicsItem] = None
@@ -1325,7 +1359,7 @@ class CanvasScene(QGraphicsScene):
             self._composite = self._ensure_frame_composite(index)
             self._frame_cache.pin(index)
             self._composite_dirty = False
-        self._item.set_buffer(self._display_source(), self._document.palette.colors())
+        self._bind_item(self._display_source())
         self._tiled_item.set_source(self._item)
         if scrub:
             self._onion_item.clear()
@@ -1560,7 +1594,7 @@ class CanvasScene(QGraphicsScene):
         self._active_layer = self._default_active_layer()
         self._mask_node = None
         self._rebuild_composite()
-        self._item.set_buffer(self._display_source(), self._document.palette.colors())
+        self._bind_item(self._display_source())
         self._tiled_item.set_source(self._item)
         self._update_onion()
         self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
@@ -1774,7 +1808,7 @@ class CanvasScene(QGraphicsScene):
         self._active_layer = layer
         self._mask_node = None
         if not self._compositing:
-            self._item.set_buffer(self.active_buffer(), self._document.palette.colors())
+            self._bind_item(self.active_buffer())
 
     def set_mask_edit(self, enabled: bool, node: Optional[LayerNode] = None) -> None:
         """Route paint to a node's mask buffer, not the active layer's pixels.
@@ -1825,12 +1859,38 @@ class CanvasScene(QGraphicsScene):
         Used by the non-destructive colour-cycling preview (REQ-P3-UI-012): the
         buffer indices are untouched; only the display LUT the item resolves them
         through changes. A no-op-equivalent for RGBA buffers (they ignore the LUT).
+
+        A number past the end of ``colors`` takes the document's own colour: an
+        eraser stroke adds an entry that a playing preview does not know yet.
         """
         if self._compositing:
             return  # the RGBA composite ignores the palette LUT (P4-UI-012).
-        self._item.set_buffer(self.active_buffer(), colors)
+        own = self._document.palette.colors()
+        self._bind_item(self.active_buffer(), colors + own[len(colors) :])
         if self._tiled_enabled:
             self._tiled_item.mark_dirty()
+
+    @property
+    def document_palette(self) -> Palette:
+        """The shown document's palette (``palette()`` is Qt's widget palette)."""
+        return self._document.palette
+
+    def _bind_item(
+        self, buffer: PixelBuffer, colors: Optional[List[RGBA]] = None
+    ) -> None:
+        """Give the buffer item ``buffer``, in ``colors`` or the palette's own."""
+        self._palette_seen = self._document.palette.colors()
+        self._item.set_buffer(buffer, self._palette_seen if colors is None else colors)
+
+    def _follow_palette(self, covered: QRectF) -> None:
+        """Take up a palette that an operation, its undo or redo has changed."""
+        if self._compositing:
+            return
+        colors = self._document.palette.colors()
+        if colors == self._palette_seen:
+            return
+        self._palette_seen = colors
+        self._item.take_palette(colors, covered)
 
     def set_document(self, document: Document) -> None:
         """Rebind the scene to a different document (tab switch, SC-UI-020-3)."""
@@ -1839,7 +1899,7 @@ class CanvasScene(QGraphicsScene):
         self._active_layer = self._default_active_layer()
         self._mask_node = None
         self._rebuild_composite()
-        self._item.set_buffer(self._display_source(), document.palette.colors())
+        self._bind_item(self._display_source())
         self._tiled_item.set_source(self._item)
         self._selection_overlay.set_mask(None)
         self._update_onion()
@@ -1849,7 +1909,7 @@ class CanvasScene(QGraphicsScene):
     def on_document_resized(self, width: int, height: int) -> None:
         """Re-set the scene rect after ``Document.resize_canvas`` (D3, SC-UI-002-2)."""
         self._rebuild_composite()
-        self._item.set_buffer(self._display_source(), self._document.palette.colors())
+        self._bind_item(self._display_source())
         self._apply_scene_rect()
 
     def rebind_active(self) -> None:
@@ -1864,7 +1924,7 @@ class CanvasScene(QGraphicsScene):
         re-renders (REQ-CSD-UI-005: the scene does not author geometry).
         """
         self._rebuild_composite()
-        self._item.set_buffer(self._display_source(), self._document.palette.colors())
+        self._bind_item(self._display_source())
         self._tiled_item.set_source(self._item)
         self._selection_overlay.set_mask(None)
         self._apply_scene_rect()
@@ -1913,6 +1973,7 @@ class CanvasScene(QGraphicsScene):
         if self._compositing:
             self._drop_group_pictures(changed)
             self._recomposite_region(rect)
+        self._follow_palette(rect)
         self._item.sync_region(rect)
         self._item.update(rect)
         self._mark_tiled_dirty()
@@ -1930,6 +1991,7 @@ class CanvasScene(QGraphicsScene):
         self.cancel_opacity_drag()  # a structural op invalidates the drag cache (§2.3).
         if self._compositing:
             self._recomposite_all()
+        self._follow_palette(self._item.boundingRect())
         self._item.sync_region(self._item.boundingRect())
         self._item.update()
         self._mark_tiled_dirty()
@@ -2433,7 +2495,12 @@ class CanvasScene(QGraphicsScene):
             self._float_item.clear_preview()
         else:
             rx, ry, rw, rh = region
-            preview = composite_preview(floating, self._display_source(), region=region)
+            preview = composite_preview(
+                floating,
+                self._display_source(),
+                region=region,
+                palette=self._document.palette,
+            )
             image = self._preview_qimage(preview)
             new_rect = QRectF(rx, ry, rw, rh)
             self._float_item.set_preview(image, new_rect)
@@ -2503,7 +2570,12 @@ class CanvasScene(QGraphicsScene):
         # the origin region's right edge regardless of the current offset.
         floating.set_offset(floating.width, 0)
         try:
-            preview = composite_preview(floating, self._display_source(), region=region)
+            preview = composite_preview(
+                floating,
+                self._display_source(),
+                region=region,
+                palette=self._document.palette,
+            )
         finally:
             floating.set_offset(*saved)
         image = self._preview_qimage(preview)
@@ -2532,14 +2604,15 @@ class CanvasScene(QGraphicsScene):
     def _preview_qimage(self, preview: PixelBuffer) -> QImage:
         """Build an owned RGBA :class:`QImage` from a preview region buffer.
 
-        Indexed previews are resolved through the document palette LUT (like the
-        buffer item's indexed display). ``QImage.copy()`` detaches from the NumPy
+        Indexed previews are resolved through the document palette, with the
+        transparent entry a move will add, so the place left reads empty before
+        the entry exists. ``QImage.copy()`` detaches from the NumPy
         memory so the region buffer can be released.
         """
         if preview.mode is ColorMode.RGBA:
             data = np.ascontiguousarray(preview.data)
         else:
-            colors = self._document.palette.colors()
+            colors = display_colors(self._document.palette)
             lut = (
                 np.array(colors, dtype=np.uint8)
                 if colors

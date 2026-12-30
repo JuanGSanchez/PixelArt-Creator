@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Accepted** |
+| Status | **Superseded in part** (for indexed drawings: D6, and the statements that a move is committed by `move_selection` unchanged; the rest stands) |
 | Date | 2026-07-03 |
 | Author | Architecture |
 | Feature | `phase-2-floating-selection` (REQ-NEW-C floating-selection move/copy) |
 | Supersedes | — |
-| Superseded by | — |
+| Superseded by | ADR-0081 — in part, for indexed drawings: D6 (a move leaves index `0`), and the statements in D2, the Alternatives and the Consequences that a move is committed by `move_selection` unchanged |
 | Grounds on | ADR-0007 (region-scoped recomposite; resident buffers never culled), ADR-0008 (`Document.mode` single authority; indexed = single layer / index-0 vacate); shipped `logic/selection.move_selection`; spec `specs/phase-2-floating-selection/spec.md` §2/§10 (CL-F1..F8), plan `plan.md` §1–§6 |
 
 ## Context

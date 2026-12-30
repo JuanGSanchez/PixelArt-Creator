@@ -6,6 +6,10 @@ within canvas; invert-invert = identity). Zero Qt; deterministic and portable.
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import inspect
+from types import ModuleType
 from typing import List, Tuple
 
 import numpy as np
@@ -15,6 +19,9 @@ from hypothesis import strategies as st
 
 from pixelart_creator.logic import selection
 from pixelart_creator.logic.color import TRANSPARENT
+from pixelart_creator.logic.constants import MAX_PALETTE_SIZE
+from pixelart_creator.logic.edit_trace import EditTarget
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.logic.selection import (
     SelectionError,
@@ -30,6 +37,45 @@ from pixelart_creator.logic.selection import (
 RED = (255, 0, 0, 255)
 GREEN = (0, 255, 0, 255)
 BLUE = (0, 0, 255, 255)
+
+#: Six opaque entries; entry 0 is opaque black.
+OPAQUE6 = [(i * 40, i * 10, 0, 255) for i in range(6)]
+#: A transparent entry that is neither entry 0 nor the last one.
+CLEAR_AT_5 = OPAQUE6[:5] + [TRANSPARENT] + OPAQUE6[5:]
+#: A full palette with no transparent entry.
+FULL = [(i, 255 - i, 7, 255) for i in range(MAX_PALETTE_SIZE)]
+#: palette -> (number a removed pixel takes, colours after the operation)
+CASES = {
+    "transparent-entry": (CLEAR_AT_5, 5, CLEAR_AT_5),
+    "none-transparent": (OPAQUE6, 6, OPAQUE6 + [TRANSPARENT]),
+    "full": (FULL, 0, FULL),
+}
+
+
+def _removed_pixels() -> ModuleType:
+    name = "pixelart_creator.logic.removed_pixels"
+    assert (
+        importlib.util.find_spec(name) is not None
+    ), "logic/removed_pixels.py does not exist"
+    return importlib.import_module(name)
+
+
+def _with_palette(fn, *args, palette, **kwargs):
+    """Call ``fn``, passing ``palette`` only when its signature takes it.
+
+    Without the keyword the call still runs, so the test fails on what the
+    pixels hold and not on a ``TypeError``. The keyword has its own test.
+    """
+    if "palette" in inspect.signature(fn).parameters:
+        kwargs["palette"] = palette
+    return fn(*args, **kwargs)
+
+
+def _assert_takes_palette(fn) -> None:
+    parameter = inspect.signature(fn).parameters.get("palette")
+    assert parameter is not None, f"{fn.__name__} takes no palette"
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is None
 
 
 def _buf(w: int = 4, h: int = 4, fill=TRANSPARENT) -> PixelBuffer:
@@ -262,13 +308,19 @@ def test_sc_l005_5_move_lifts_pixels_and_restamps_at_offset():
     assert buf.get_pixel(3, 1) == RED
 
 
-def test_sc_l005_5_move_indexed_vacates_index_zero():
-    buf = PixelBuffer(4, 1, ColorMode.INDEXED, fill=0)
-    buf.set_pixel(0, 0, 7)
+@pytest.mark.parametrize("case", ["transparent-entry", "none-transparent"])
+def test_sc_l005_5_move_indexed_vacates_with_the_transparent_entry(case):
+    colors, removed, after = CASES[case]
+    palette = Palette(colors)
+    buf = PixelBuffer(4, 1, ColorMode.INDEXED, fill=1)
+    buf.set_pixel(0, 0, 4)
     mask = rect_mask(4, 1, 0, 0, 0, 0)
-    move_selection(buf, mask, 1, 0, target=None).execute()
-    assert buf.get_pixel(0, 0) == 0
-    assert buf.get_pixel(1, 0) == 7
+    _with_palette(
+        move_selection, buf, mask, 1, 0, target=None, palette=palette
+    ).execute()
+    assert buf.get_pixel(0, 0) == removed
+    assert buf.get_pixel(1, 0) == 4
+    assert palette.colors() == after
 
 
 def test_sc_l005_6_move_then_undo_restores_buffer_exactly():
@@ -509,3 +561,183 @@ class TestExtractMasked:
 
         with pytest.raises(SelectionError):
             extract_masked(buf, empty_mask)
+
+
+# --- Delete / Clear Selection: clear_selection (OF14, REQ-P2-LOGIC-038) ----
+# SC-U008-3, SC-U009-4 and SC-U009-5, their logic half.
+
+
+def _clear_selection():
+    fn = getattr(selection, "clear_selection", None)
+    assert fn is not None, "logic/selection.py has no clear_selection"
+    return fn
+
+
+def _empty_but_one(empty: int, red: int = 1) -> PixelBuffer:
+    """A 5x5 drawing with one red pixel at (2,2), every other pixel ``empty``."""
+    buf = PixelBuffer(5, 5, ColorMode.INDEXED, fill=empty)
+    buf.set_pixel(2, 2, red)
+    return buf
+
+
+def _three_by_three() -> SelectionMask:
+    return rect_mask(5, 5, 1, 1, 3, 3)
+
+
+def _selected_values(buf: PixelBuffer, mask: SelectionMask) -> List[int]:
+    return buf.data[mask.data()].tolist()
+
+
+def test_req_p2_logic_005_clear_selection_takes_a_palette():
+    _assert_takes_palette(_clear_selection())
+
+
+def test_sc_u008_3_clear_selection_leaves_all_nine_pixels_transparent():
+    clear = _clear_selection()
+    buf = _empty_but_one(empty=5)
+    palette = Palette(CLEAR_AT_5)
+    mask = _three_by_three()
+    clear(buf, mask, target=None, palette=palette).execute()
+    assert _selected_values(buf, mask) == [5] * 9
+    assert palette.colors() == CLEAR_AT_5
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_u009_4_clear_selection_one_undo_restores_pixels_and_palette(case):
+    """SC-U009-4 (none transparent) and SC-U009-5 (full), and the entry case."""
+    clear = _clear_selection()
+    colors, removed, after = CASES[case]
+    buf = PixelBuffer(5, 5, ColorMode.INDEXED, fill=1)
+    before = buf.copy()
+    palette = Palette(colors)
+    mask = _three_by_three()
+    cmd = clear(buf, mask, target=None, palette=palette)
+    # Not applied yet.
+    assert buf == before and palette.colors() == colors
+    cmd.execute()
+    done = buf.copy()
+    assert _selected_values(buf, mask) == [removed] * 9
+    assert buf.data[~mask.data()].tolist() == [1] * 16
+    assert palette.colors() == after
+    cmd.undo()
+    assert buf == before and palette.colors() == colors
+    cmd.execute()
+    assert buf == done and palette.colors() == after
+
+
+def test_sc_u009_4_clear_selection_clears_only_the_selected_pixels():
+    clear = _clear_selection()
+    buf = PixelBuffer(5, 5, ColorMode.INDEXED, fill=1)
+    mask = rect_mask(5, 5, 0, 0, 0, 0).combine(
+        rect_mask(5, 5, 4, 4, 4, 4), selection.COMBINE_ADD
+    )
+    clear(buf, mask, target=None, palette=Palette(CLEAR_AT_5)).execute()
+    assert _selected_values(buf, mask) == [5, 5]
+    assert buf.data[~mask.data()].tolist() == [1] * 23
+
+
+def test_req_p2_logic_005_clear_selection_rgba_takes_transparent():
+    clear = _clear_selection()
+    buf = PixelBuffer(5, 5, fill=RED)
+    before = buf.copy()
+    mask = _three_by_three()
+    cmd = clear(buf, mask, target=None)
+    cmd.execute()
+    for y in range(5):
+        for x in range(5):
+            expected = TRANSPARENT if mask.is_selected(x, y) else RED
+            assert buf.get_pixel(x, y) == expected
+    cmd.undo()
+    assert buf == before
+
+
+def test_req_p2_logic_005_clear_selection_empty_mask_changes_nothing():
+    clear = _clear_selection()
+    buf = _empty_but_one(empty=0)
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    clear(buf, SelectionMask(5, 5), target=None, palette=palette).execute()
+    assert buf == before
+    assert palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize("colors", [CLEAR_AT_5, OPAQUE6], ids=["clear", "opaque"])
+def test_req_p2_logic_005_clear_selection_reports_where_it_landed(colors):
+    clear = _clear_selection()
+    target = EditTarget(frame_index=0, layer_id=1)
+    cmd = clear(
+        _empty_but_one(empty=0),
+        _three_by_three(),
+        target=target,
+        palette=Palette(colors),
+    )
+    cmd.execute()
+    assert [(t.frame_index, t.layer_id) for t in cmd.edit_trace()] == [(0, 1)]
+
+
+def test_req_p2_logic_038_indexed_clear_selection_without_a_palette_raises():
+    clear = _clear_selection()
+    rp = _removed_pixels()
+    with pytest.raises(rp.RemovedPixelError):
+        clear(_empty_but_one(empty=0), _three_by_three(), target=None)
+
+
+# --- ADR-0081 D1, D2: Delete and a removed place (W931) --------------------
+
+
+def test_adr_0081_d1_clear_selection_of_the_new_number_adds_the_entry():
+    """Every selected pixel holds 6 already: no number changes, the entry comes."""
+    clear = _clear_selection()
+    buf = _empty_but_one(empty=1)
+    mask = _three_by_three()
+    buf.fill_rect(1, 1, 3, 3, len(OPAQUE6))
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    cmd = clear(buf, mask, target=None, palette=palette)
+    assert buf == before and palette.colors() == OPAQUE6  # unapplied
+    cmd.execute()
+    assert buf == before
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    assert cmd.label == "clear selection"
+    cmd.undo()
+    assert buf == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert buf == before and palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_req_p2_logic_005_clear_selection_is_labelled_clear_selection(case):
+    colors, _removed, _after = CASES[case]
+    cmd = _clear_selection()(
+        _empty_but_one(empty=1),
+        _three_by_three(),
+        target=None,
+        palette=Palette(colors),
+    )
+    assert cmd.label == "clear selection"
+
+
+def test_req_p2_logic_005_clear_selection_mask_of_another_size_raises():
+    buf = _empty_but_one(empty=1)
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    with pytest.raises(SelectionError):
+        _clear_selection()(buf, SelectionMask(4, 4), target=None, palette=palette)
+    assert buf == before and palette.colors() == OPAQUE6
+
+
+def test_adr_0081_d2_empty_clear_selection_without_a_palette_raises():
+    rp = _removed_pixels()
+    with pytest.raises(rp.RemovedPixelError):
+        _clear_selection()(_empty_but_one(empty=1), SelectionMask(5, 5), target=None)
+
+
+def test_adr_0081_d1_rgba_clear_selection_with_a_palette_is_not_wrapped():
+    rp = _removed_pixels()
+    palette = Palette(OPAQUE6)
+    cmd = _clear_selection()(
+        PixelBuffer(5, 5, fill=RED), _three_by_three(), target=None, palette=palette
+    )
+    assert not isinstance(cmd, rp.PaletteEntryCommand)
+    cmd.execute()
+    assert palette.colors() == OPAQUE6

@@ -940,6 +940,7 @@ class Canvas_View(QGraphicsView):
             # stack (T-DRAW-01, `REQ-P10-UI-025`; see `_RecordingUndoStack`).
             undo_stack=self._recording_stack,  # type: ignore[arg-type]
             scene=self._scene,
+            palette=self._scene.document_palette,
             target=self._make_edit_target(),
             set_active_color=self._on_color_picked,
             resolve_palette_color=self._resolve_palette_color,

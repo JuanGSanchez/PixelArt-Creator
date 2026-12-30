@@ -101,11 +101,17 @@ def test_bounding_rect_and_last_rect_helpers():
     assert stroke.last_rect({(1, 1), (3, 4)}) == bounding_rect({(1, 1), (3, 4)})
 
 
-def test_eraser_value_indexed_is_zero():
-    """The eraser clears an indexed buffer to index 0 (REQ-P1-UI-013)."""
-    scene = _indexed_scene()
+def test_eraser_value_indexed_is_the_transparent_entry():
+    """The eraser clears an indexed buffer to the palette's transparent entry,
+    whatever its number (REQ-P1-UI-013; SC-P1-UI-013-2)."""
+    palette = Palette([RED, BLUE, TRANSPARENT])
+    scene = CanvasScene(Document(16, 16, mode=ColorMode.INDEXED, palette=palette))
     ctx = _ctx(scene)
-    assert EraserTool().value(ctx) == 0
+    # The context carries the drawing's palette (plan of the floating selection,
+    # section H.2). Set here, not passed to the constructor, so that a context
+    # without the field still fails on the assertion below.
+    ctx.palette = palette
+    assert EraserTool().value(ctx) == 2
 
 
 def test_eraser_value_rgba_is_transparent():

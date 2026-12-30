@@ -132,7 +132,7 @@ from pixelart_creator.logic.assistant import ChatBackend
 from pixelart_creator.logic.autosave import should_autosave
 from pixelart_creator.logic.blend import composite_stack
 from pixelart_creator.logic.branch_diff import SupervisionResult, supervise
-from pixelart_creator.logic.color import BLACK, RGBA, TRANSPARENT, to_hex
+from pixelart_creator.logic.color import BLACK, RGBA, to_hex
 from pixelart_creator.logic.constants import (
     AUTOSAVE_INTERVAL_MS,
     CANVAS_PANE_WIDTH_RATIO,
@@ -166,11 +166,12 @@ from pixelart_creator.logic.palette_ops import (
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelBufferError
 from pixelart_creator.logic.quantize import QuantizeError, make_constraint_command
 from pixelart_creator.logic.realtime_apply import DirtyRegion, RealtimeError
+from pixelart_creator.logic.removed_pixels import display_colors, removed_value
 from pixelart_creator.logic.rotsprite import make_rotsprite_command, rotsprite
 from pixelart_creator.logic.selection import (
     SelectionError,
     SelectionMask,
-    apply_masked,
+    clear_selection,
     extract_masked,
     rect_mask,
 )
@@ -753,6 +754,12 @@ class Main_Window(QMainWindow):
         app.installEventFilter(self._shortcut_focus_guard)
         self._language_manager = LanguageManager(app, parent=self)
         self._undo_group = QUndoGroup(self)
+        #: The palette the panels show, and its colours when they were filled.
+        self._shown_palette: Optional[Palette] = None
+        self._shown_colors: List[RGBA] = []
+        # One connection for every tab: the group forwards the active stack's
+        # steps, so a closed tab leaves nothing behind.
+        self._undo_group.indexChanged.connect(self._follow_palette_step)
         #: Each tab's mode-transition checkpoints; never saved to a file.
         self._checkpoint_session = Checkpoint_Session()
         self._tabs_data: List[_DocTab] = []
@@ -2992,6 +2999,7 @@ class Main_Window(QMainWindow):
     def _bind_palette_workflows(self, record: "_DocTab") -> None:
         """Point the palette editor / cycling / dither surfaces at ``record``."""
         palette = record.document.palette
+        self._shown_palette, self._shown_colors = palette, palette.colors()
         self._palette_panel.set_palette(palette)
         self._palette_editor.set_active_color(self._active_color)
         self._palette_editor.set_context(palette, record.stack, self._on_palette_edited)
@@ -3916,12 +3924,45 @@ class Main_Window(QMainWindow):
         if record is None:
             return
         palette = record.document.palette
+        self._show_palette(palette)
+        record.scene.set_display_palette(palette.colors())
+
+    def _show_palette(self, palette: Palette) -> None:
+        """Fill the palette surfaces, the canvas apart, from ``palette``."""
+        self._shown_palette, self._shown_colors = palette, palette.colors()
         self._palette_panel.set_palette(palette)
         self._cycling_panel.set_palette(palette)
         self._dither_tool.set_palette(palette)
-        record.scene.set_display_palette(palette.colors())
         # Lazy: defer the buffer scan unless the analytics dock is visible.
         self._analytics_view.request_refresh()
+
+    def _follow_palette_step(self, _index: int) -> None:
+        """Bring the palette surfaces level after a step that changed the palette.
+
+        An operation on pixels may add the transparent entry, and its Undo takes
+        it away (REQ-P2-LOGIC-038). The scene follows by itself when it
+        repaints. A step that left the palette alone costs one comparison. The
+        picked swatch and the paint colour stay, as on a branch switch.
+        """
+        stack = self._undo_group.activeStack()
+        if stack is None:
+            return  # also while the stacks are torn down with the window
+        record = self.active_tab()
+        if record is None or record.stack is not stack:
+            return
+        palette = record.document.palette
+        if palette is not self._shown_palette or palette.colors() == self._shown_colors:
+            return  # another tab's palette is bound by the tab change itself
+        swatches = cast(QListWidget, self._palette_panel.findChild(QListWidget))
+        entries = cast(QListWidget, self._palette_editor.findChild(QListWidget))
+        held = [(listing, _held_entry(listing)) for listing in (swatches, entries)]
+        picked_row = held[0][1][1]
+        with QSignalBlocker(swatches), QSignalBlocker(entries):
+            self._show_palette(palette)
+            self._palette_editor.refresh()
+            for listing, entry in held:
+                _restore_entry(listing, *entry)
+            self._match_paint_index_to_palette(record, swatches, picked_row)
 
     def _on_ramp_picked(self, color: RGBA) -> None:
         """Apply a ramp swatch to the active colour (REQ-P3-UI-007)."""
@@ -5477,28 +5518,18 @@ class Main_Window(QMainWindow):
         if box is None:
             return
         x0, y0, x1, y1 = box
-        blank = TRANSPARENT if buffer.mode is ColorMode.RGBA else 0
-
-        def clear_op(scratch: PixelBuffer) -> List[tuple[int, int]]:
-            scratch.fill_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, blank)
-            return [
-                (x, y)
-                for y in range(y0, y1 + 1)
-                for x in range(x0, x1 + 1)
-                if mask.is_selected(x, y)
-            ]
-
         label = self.tr("Clear Selection")
-        edit = history.record_edit(
+        command = clear_selection(
             buffer,
-            lambda b: apply_masked(b, clear_op, mask),
-            label=label,
+            mask,
             target=self._edit_target(record, buffer),
+            palette=record.document.palette,
         )
+        command.execute()  # PaintCommand takes an applied command
         dirty = QRectF(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
         record.stack.push(
             PaintCommand(
-                edit,
+                command,
                 record.scene.refresh_rect,
                 dirty,
                 text=label,
@@ -5597,7 +5628,11 @@ class Main_Window(QMainWindow):
             return
         layer: Layer = record.scene.active_layer()
         command = transform.make_transform_command(
-            layer, fn, mask, target=self._edit_target(record)
+            layer,
+            fn,
+            mask,
+            target=self._edit_target(record),
+            palette=record.document.palette,
         )
         dims_change = isinstance(command, history.FunctionCommand)
         self._apply_buffer_command(command, dims_change, text)
@@ -5655,7 +5690,11 @@ class Main_Window(QMainWindow):
         layer: Layer = record.scene.active_layer()
         try:
             command = transform.make_transform_command(
-                layer, fn, mask, target=self._edit_target(record)
+                layer,
+                fn,
+                mask,
+                target=self._edit_target(record),
+                palette=record.document.palette,
             )
         except TransformError as exc:
             QMessageBox.warning(
@@ -5720,9 +5759,16 @@ class Main_Window(QMainWindow):
         layer: Layer = record.scene.active_layer()
         mask = record.view.active_selection()
         command = make_rotsprite_command(
-            layer, angle, mask, target=self._edit_target(record)
+            layer,
+            angle,
+            mask,
+            target=self._edit_target(record),
+            palette=record.document.palette,
         )
-        dims_change = isinstance(command, history.FunctionCommand)
+        # Without a selection the whole buffer is exchanged and the canvas has
+        # to be bound to the new one. The command's class cannot tell: it is
+        # wrapped when the turn adds the transparent entry.
+        dims_change = mask is None
         self._apply_buffer_command(command, dims_change, self.tr("Rotate (RotSprite)"))
 
     # -- RotSprite preview rendering (presentation of a logic result) ----
@@ -5732,8 +5778,11 @@ class Main_Window(QMainWindow):
         if record is None:
             return None
         thumbnail = self._preview_thumbnail(record.scene.active_buffer())
-        rotated = rotsprite(thumbnail, angle)
-        return self._buffer_to_qimage(rotated, record.document.palette.colors())
+        palette = record.document.palette
+        # The corners as the result will have them, before any entry is added.
+        fill = removed_value(thumbnail.mode, palette)
+        rotated = rotsprite(thumbnail, angle, fill=fill)
+        return self._buffer_to_qimage(rotated, display_colors(palette))
 
     @staticmethod
     def _preview_thumbnail(buffer: PixelBuffer) -> PixelBuffer:

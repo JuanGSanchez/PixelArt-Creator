@@ -21,7 +21,8 @@ from PySide6.QtGui import QUndoStack
 from pixelart_creator.logic import drawing
 from pixelart_creator.logic.color import RGBA
 from pixelart_creator.logic.edit_trace import EditTarget
-from pixelart_creator.logic.history import PixelChange, PixelEdit
+from pixelart_creator.logic.history import Command, PixelChange, PixelEdit
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelValue
 from pixelart_creator.logic.selection import SelectionMask
 from pixelart_creator.logic.symmetry import SymmetryAxis, mirror
@@ -125,6 +126,10 @@ class Stroke:
         """Bounding rect of a coord set (for live dirty-rect refresh, D5)."""
         return bounding_rect(coords)
 
+    def has_touched(self) -> bool:
+        """Whether any canvas pixel was plotted, changed or not."""
+        return bool(self._touched)
+
     def touched_rect(self) -> QRectF:
         """Bounding rect of every pixel touched so far."""
         return bounding_rect(self._touched)
@@ -136,8 +141,13 @@ class Stroke:
         invalidate: Optional[Callable[[], None]] = None,
         *,
         target: Optional[EditTarget] = None,
+        carry: Optional[Callable[[Command], Command]] = None,
     ) -> Optional[PaintCommand]:
         """Build a :class:`PaintCommand`, or ``None`` if nothing changed (CL-12/-14).
+
+        ``carry`` may wrap the pixel edit in a command that does more (the
+        eraser's added palette entry). A wrapped edit is a step even when no
+        pixel number changed.
 
         ``invalidate`` is the D4 cache-safety hook (``scene.invalidate_group_caches``)
         forwarded to the command so a group's flatten cache cannot serve a stale
@@ -174,11 +184,12 @@ class Stroke:
             new = self._buffer.get_pixel(x, y)
             if old != new:
                 changes.append((x, y, old, new))
-        if not changes:
-            return None
         edit = PixelEdit(self._buffer, changes, label=label, target=target)
+        command: Command = edit if carry is None else carry(edit)
+        if command is edit and not changes:
+            return None
         return PaintCommand(
-            edit, refresh, self.touched_rect(), text=label, invalidate=invalidate
+            command, refresh, self.touched_rect(), text=label, invalidate=invalidate
         )
 
 
@@ -208,6 +219,9 @@ class ToolContext:
             (e.g. ``floating_move.LiftContext``) outside this dispatch's write
             set.
         scene: The canvas scene (for dirty-rect refresh + previews).
+        palette: The drawing's palette, which a tool that removes pixels in an
+            indexed buffer needs (REQ-P2-LOGIC-038). ``None`` for a context
+            built without a document.
         target: Where an edit through this context lands — the active frame
             index and the active node's stable ``layer_id`` (``EditTarget``),
             or ``None`` when the active layer has no minted id yet
@@ -248,6 +262,7 @@ class ToolContext:
         set_active_color: Callable[[RGBA], None],
         *,
         target: Optional[EditTarget],
+        palette: Optional[Palette] = None,
         resolve_palette_color: Optional[Callable[[int], Optional[RGBA]]] = None,
         active_index: int = 0,
         selection: Optional[SelectionMask] = None,
@@ -267,6 +282,7 @@ class ToolContext:
         self.undo_stack = undo_stack
         self.scene = scene
         self.target = target
+        self.palette = palette
         self.set_active_color = set_active_color
         self.resolve_palette_color = resolve_palette_color
         self.selection = selection

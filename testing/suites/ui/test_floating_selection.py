@@ -29,6 +29,10 @@ Mapping (spec §11 Gherkin ↔ REQ ↔ task):
 - REQ-P2-UI-033 / REQ-P2-UI-037 — the two Convert commands and **Checkpoints…**
   put lifted pixels down first, asking before pixels are covered; run through
   the window's own commands, with the pixels lifted by real mouse events.
+- REQ-P2-UI-031 / -035 / -037 in an indexed drawing -- the place a move leaves
+  is empty (SC-U031-3); one Undo removes the move and the transparent colour it
+  added (SC-U035-4); nothing is asked over empty pixels (SC-U037-16); with a
+  full palette, moving back onto colour 0 asks (SC-U037-17).
 
 The base buffer is asserted **byte-for-byte unchanged during a float** and only
 mutated at commit — the core REQ-NEW-C non-destructive contract. Preview content
@@ -42,14 +46,30 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QUndoStack
-from PySide6.QtWidgets import QAbstractItemView, QComboBox, QDialog
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QUndoStack,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QInputDialog,
+    QListWidget,
+)
 
 from pixelart_creator.data import project_io
 from pixelart_creator.logic.constants import CHECKER_CELL_PX
 from pixelart_creator.logic.document import Document
 from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode
+from pixelart_creator.logic.removed_pixels import RemovedPixelError
 from pixelart_creator.logic.selection import rect_mask
 from pixelart_creator.ui.canvas_scene import CanvasScene
 from pixelart_creator.ui.canvas_view import Canvas_View
@@ -1509,3 +1529,401 @@ def test_req_p2_ui_037_a_lifted_copy_over_pixels_asks_before_the_command(
         assert _occupied(record) == both, "the first Undo took the copy too"
     win._undo_action.trigger()
     assert project_io.serialize(record.document) == original
+
+
+# =========================================================================
+# REQ-P2-UI-031 / -035 / -037 in an indexed drawing: the place a move leaves
+# is empty, a palette with no transparent colour gains one as part of the
+# move's one step, and only pixels with something to lose are asked about.
+# The canvas is read from the painted picture, not from the pixel numbers.
+# =========================================================================
+
+CLEAR = TRANSPARENT
+#: Six opaque entries: a palette with no transparent colour and room for one.
+_SIX = [
+    (0, 0, 0, 255),
+    (255, 255, 255, 255),
+    RED,
+    GREEN,
+    BLUE,
+    YELLOW,
+]
+#: 256 opaque entries: a full palette with no transparent colour.
+_FULL = [(0, 0, 0, 255)] + [(i, (i * 7) % 256, 255 - i, 255) for i in range(1, 256)]
+#: The 3x3 selection (2,2)-(4,4) and where a drag from (3,3) to (13,13) puts it.
+_LEFT_PLACE = [(x, y) for y in range(2, 5) for x in range(2, 5)]
+_PAINT_SCALE = 4
+
+
+def _painted(record) -> dict:
+    """What the canvas paints at the centre of every pixel of the drawing."""
+    width, height = record.document.width, record.document.height
+    image = QImage(
+        width * _PAINT_SCALE, height * _PAINT_SCALE, QImage.Format.Format_ARGB32
+    )
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    record.scene.render(painter, QRectF(image.rect()), QRectF(0, 0, width, height))
+    painter.end()
+    half = _PAINT_SCALE // 2
+    return {
+        (x, y): image.pixelColor(
+            x * _PAINT_SCALE + half, y * _PAINT_SCALE + half
+        ).getRgb()
+        for y in range(height)
+        for x in range(width)
+    }
+
+
+def _not_painted_as(picture, expected, places) -> list:
+    """The places of ``picture`` that do not look as they do in ``expected``."""
+    return [place for place in places if picture[place] != expected[place]]
+
+
+def _entries(record) -> list:
+    return [tuple(colour) for colour in record.document.palette.colors()]
+
+
+def _panel_colours(win) -> list:
+    """The colours the palette panel lists, in order."""
+    listing = win._palette_panel.findChild(QListWidget)
+    return [
+        tuple(listing.item(row).data(Qt.ItemDataRole.UserRole))
+        for row in range(listing.count())
+    ]
+
+
+def _new_drawing(qtbot, theme):
+    """A new 32 by 32 window drawing and the picture of its empty canvas."""
+    win = _window(qtbot)
+    win.set_theme(theme)
+    win.new_document(32, 32)
+    record = win.active_tab()
+    empty = _painted(record)
+    assert all(
+        colour[:3] != (0, 0, 0) for colour in empty.values()
+    ), "control: the empty canvas must not look like colour 0"
+    return win, record, empty
+
+
+def _select_for_a_move(win, record) -> None:
+    prepare_for_click(record.view)
+    win._tool_actions[RectSelectTool.tool_id].trigger()
+    record.view.set_selection(rect_mask(32, 32, 2, 2, 4, 4))
+
+
+def _converted_one_red_pixel(qtbot, theme):
+    """One red pixel at (3,3), every other pixel empty, converted to Indexed."""
+    win, record, empty = _new_drawing(qtbot, theme)
+    record.scene.active_buffer().set_pixel(3, 3, RED)
+    record.scene.refresh_all()
+    win._to_indexed_action.trigger()
+    assert record.document.mode is ColorMode.INDEXED
+    clear = [n for n, colour in enumerate(_entries(record)) if colour[3] == 0]
+    assert clear and clear[0] != 0, "control: empty pixels use an entry other than 0"
+    assert _painted(record)[(3, 3)][:3] == RED[:3]
+    _select_for_a_move(win, record)
+    return win, record, empty
+
+
+def _fully_painted_indexed(qtbot, theme, colours):
+    """Every pixel painted; three marks inside the selection; palette ``colours``."""
+    win, record, empty = _new_drawing(qtbot, theme)
+    record.scene.active_buffer().data[:, :] = RED
+    record.scene.refresh_all()
+    win._to_indexed_action.trigger()
+    assert record.document.mode is ColorMode.INDEXED
+    record.document.palette.replace(list(colours))
+    win._on_palette_edited()
+    data = record.scene.active_buffer().data
+    data[:, :] = 1
+    data[2, 2], data[3, 3], data[4, 4] = 2, 3, 4
+    record.scene.refresh_all()
+    assert _entries(record) == list(colours)
+    assert all(colour[3] == 255 for colour in _entries(record))
+    assert _painted(record)[(3, 3)][:3] == colours[3][:3]
+    _select_for_a_move(win, record)
+    return win, record, empty
+
+
+def test_sc_u031_3_the_place_a_move_leaves_in_a_converted_drawing_is_empty(
+    qtbot, theme, answer_overwrite_dialog
+):
+    """SC-U031-3 (REQ-P2-UI-031): during the drag and after the release, all nine
+    pixels of the place left look like the empty canvas; the palette is
+    unchanged."""
+    win, record, empty = _converted_one_red_pixel(qtbot, theme)
+    # Answered, so that a question (SC-U037-16's subject) cannot block the run.
+    answer_overwrite_dialog(accept=True)
+    palette = _entries(record)
+
+    _hold_drag(record.view, (8, 8), (13, 13))
+    during = _painted(record)
+    palette_during = _entries(record)
+    real_release_pixel(record.view, 13, 13)
+    after = _painted(record)
+
+    assert not record.view.floating_controller().is_active()
+    assert after[(13, 13)][:3] == RED[:3], "control: the pixels did move"
+    assert (palette_during, _entries(record)) == (palette, palette)
+    assert (
+        _not_painted_as(during, empty, _LEFT_PLACE),
+        _not_painted_as(after, empty, _LEFT_PLACE),
+    ) == ([], []), "(during the drag, after the release): not empty on the canvas"
+
+
+def test_sc_u035_4_one_undo_removes_the_move_and_the_colour_it_added(
+    qtbot, theme, answer_overwrite_dialog
+):
+    """SC-U035-4 (REQ-P2-UI-035): every pixel painted, six colours, none
+    transparent: the move adds one, as part of its one step."""
+    win, record, empty = _fully_painted_indexed(qtbot, theme, _SIX)
+    asked = answer_overwrite_dialog(accept=True)
+    buffer = record.scene.active_buffer()
+    before = buffer.copy()
+    before_picture = _painted(record)
+    assert _panel_colours(win) == _SIX
+    index = record.stack.index()
+
+    _hold_drag(record.view, (13, 13))
+    real_release_pixel(record.view, 13, 13)
+
+    assert asked == [True], "the move onto painted pixels is confirmed once"
+    assert record.stack.index() == index + 1
+    after = buffer.copy()
+    after_picture = _painted(record)
+    assert (
+        _entries(record),
+        _panel_colours(win),
+        _not_painted_as(after_picture, empty, _LEFT_PLACE),
+    ) == (
+        _SIX + [CLEAR],
+        _SIX + [CLEAR],
+        [],
+    ), "(palette, palette panel, pixels of the place left that are not empty)"
+    assert [int(buffer.data[n, n]) for n in (12, 13, 14)] == [2, 3, 4]
+
+    win._undo_action.trigger()
+    assert record.stack.index() == index
+    assert buffer == before
+    assert (_entries(record), _panel_colours(win)) == (_SIX, _SIX)
+    assert _painted(record) == before_picture
+
+    win._redo_action.trigger()
+    assert buffer == after
+    assert (_entries(record), _panel_colours(win)) == (_SIX + [CLEAR], _SIX + [CLEAR])
+    assert _painted(record) == after_picture
+
+
+@pytest.mark.parametrize("gesture", ["move", "copy"])
+def test_sc_u037_16_pixels_put_down_on_empty_pixels_ask_nothing(
+    qtbot, theme, answer_overwrite_dialog, gesture
+):
+    """SC-U037-16 (REQ-P2-UI-037): a converted drawing; a move, and separately a
+    copy, onto empty pixels: no question, one step, one Undo restores exactly."""
+    win, record, _empty = _converted_one_red_pixel(qtbot, theme)
+    asked = answer_overwrite_dialog(accept=True)
+    view = record.view
+    original = project_io.serialize(record.document)
+    index = record.stack.index()
+    if gesture == "move":
+        _hold_drag(view, (13, 13))
+        real_release_pixel(view, 13, 13)
+    else:
+        real_press_pixel(view, 3, 3, modifier=CTRL)
+        QApplication.sendEvent(
+            view.viewport(),
+            _mev(view, QEvent.Type.MouseMove, 13, 13, NO_BTN, LEFT, CTRL),
+        )
+        assert view.floating_controller().is_copy(), "a move was lifted, not a copy"
+        real_release_pixel(view, 13, 13, modifier=CTRL)
+
+    assert asked == [], "asked over pixels that look empty"
+    assert not view.floating_controller().is_active()
+    assert _painted(record)[(13, 13)][:3] == RED[:3]
+    assert record.stack.index() == index + 1
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+
+def test_sc_u037_17_full_palette_moving_back_onto_the_place_just_left_asks(
+    qtbot, theme, answer_overwrite_dialog
+):
+    """SC-U037-17 (REQ-P2-UI-037): 256 colours, none transparent: the place left
+    holds colour 0, which is content, so moving back onto it is confirmed."""
+    win, record, _empty = _fully_painted_indexed(qtbot, theme, _FULL)
+    asked = answer_overwrite_dialog(accept=True)
+    view = record.view
+    buffer = record.scene.active_buffer()
+
+    _hold_drag(view, (13, 13))
+    real_release_pixel(view, 13, 13)
+    assert asked == [True]
+    assert view.active_selection().bounds() == (12, 12, 14, 14)
+    assert [int(buffer.data[y, x]) for x, y in _LEFT_PLACE] == [0] * 9
+    assert _entries(record) == _FULL
+    index = record.stack.index()
+
+    answer_overwrite_dialog(accept=False)
+    real_press_pixel(view, 13, 13)
+    real_move_pixel(view, 3, 3)
+    assert view.floating_controller().is_active(), "nothing was lifted"
+    real_release_pixel(view, 3, 3)
+
+    assert len(asked) == 2, "moving back onto colour 0 asked nothing"
+    assert record.stack.index() == index, "applied although the answer was Cancel"
+    assert view.floating_controller().is_active()
+    key(view, Qt.Key.Key_Escape)
+    assert not view.floating_controller().is_active()
+
+
+def test_sc_u035_4_a_move_where_every_pixel_holds_the_added_number(
+    qtbot, theme, answer_overwrite_dialog
+):
+    """SC-U035-4, REQ-P2-UI-035, ADR-0081 D1 and D3: six colours, none
+    transparent, and every pixel holds 6, the number the new entry takes. The
+    put-down changes no number, and is still one step that adds one entry, so the
+    whole drawing is painted transparent; one Undo and one Redo both ways."""
+    win, record, empty = _fully_painted_indexed(qtbot, theme, _SIX)
+    buffer = record.scene.active_buffer()
+    buffer.data[:, :] = len(_SIX)
+    record.scene.refresh_all()
+    before = buffer.copy()
+    before_picture = _painted(record)
+    assert set(before_picture.values()) == {
+        _SIX[-1]
+    }, "control: a number with no entry is painted as the last colour"
+    assert _panel_colours(win) == _SIX
+    index = record.stack.index()
+    asked = answer_overwrite_dialog(accept=True)
+
+    # A window that passes no palette raises out of the mouse press. Kept for the
+    # assertion below; any other error still surfaces as itself.
+    raised = []
+    try:
+        _hold_drag(record.view, (13, 13))
+        real_release_pixel(record.view, 13, 13)
+    except RemovedPixelError as error:
+        raised.append(str(error))
+
+    after_picture = _painted(record)
+    assert (
+        raised,
+        _entries(record),
+        _panel_colours(win),
+        len(_not_painted_as(after_picture, empty, list(empty))),
+    ) == (
+        [],
+        _SIX + [CLEAR],
+        _SIX + [CLEAR],
+        0,
+    ), "(errors raised, palette, palette panel, pixels that are not empty)"
+    assert asked == [True], "a number with no entry is content: confirmed once"
+    assert record.view.active_selection().bounds() == (12, 12, 14, 14)
+    assert buffer == before, "the pixels already held the number"
+    assert record.stack.index() == index + 1
+    assert record.stack.count() == index + 1
+
+    win._undo_action.trigger()
+    assert record.stack.index() == index
+    assert buffer == before
+    assert (_entries(record), _panel_colours(win)) == (_SIX, _SIX)
+    assert _painted(record) == before_picture
+
+    win._redo_action.trigger()
+    assert record.stack.index() == index + 1
+    assert buffer == before
+    assert (_entries(record), _panel_colours(win)) == (_SIX + [CLEAR], _SIX + [CLEAR])
+    assert _painted(record) == after_picture
+
+
+def _create_branch(win, monkeypatch, name) -> None:
+    """Branch > New, with ``name`` typed into its question."""
+    monkeypatch.setattr(
+        QInputDialog, "getText", staticmethod(lambda *a, **k: (name, True))
+    )
+    win._branching_panel._new_button.click()
+    assert name in win._branching_session.branch_names()
+
+
+def _switch_branch(win, name) -> None:
+    """Pick ``name`` in the branching panel and press Switch."""
+    listing = win._branching_panel._list
+    found = listing.findItems(name, Qt.MatchFlag.MatchExactly)
+    assert found, f"the branching panel does not list {name!r}"
+    listing.setCurrentItem(found[0])
+    win._branching_panel._switch_button.click()
+    assert win._branching_session.active_branch() == name
+
+
+def _opened_from_a_file(win, record, monkeypatch, path):
+    """Save the drawing of ``record``, File > Open it, and select for a move.
+
+    A branch of an opened indexed project is indexed too and keeps the layer
+    ids, so a step taken on it can be recorded.
+    """
+    project_io.save_project(record.document, path)
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(path), ""))
+    )
+    win._open_action.trigger()
+    opened = win.active_tab()
+    assert opened is not record
+    assert opened.document.mode is ColorMode.INDEXED
+    _select_for_a_move(win, opened)
+    return opened
+
+
+def test_req_p2_logic_038_the_added_colour_stays_with_pixels_put_down_elsewhere(
+    qtbot, theme, monkeypatch, tmp_path, answer_overwrite_dialog
+):
+    """REQ-P2-LOGIC-038, REQ-P2-UI-035, ADR-0081 D3, plan H.2b: the overwrite
+    question is cancelled, so the pixels stay lifted; a branch switch then shows
+    another document, and Enter puts them down. The palette on screen does not
+    change; the drawing the pixels came from has the new entry and no number
+    without one; one Undo takes both back."""
+    win, record, _empty = _fully_painted_indexed(qtbot, theme, _SIX)
+    record = _opened_from_a_file(win, record, monkeypatch, tmp_path / "art.pixproj")
+    assert _entries(record) == _SIX
+    _create_branch(win, monkeypatch, "side")
+    first = record.document
+    buffer = record.scene.active_buffer()
+    before = buffer.copy()
+    _lift_onto_blocker_and_refuse(record.view, answer_overwrite_dialog)
+    index = record.stack.index()
+
+    _switch_branch(win, "side")
+
+    assert record.document is not first, "control: another document is on screen"
+    assert record.document.palette is not first.palette
+    assert record.document.mode is ColorMode.INDEXED
+    assert record.view.floating_controller().is_active(), "control: still lifted"
+    assert (_entries(record), _panel_colours(win)) == (_SIX, _SIX)
+    shown = record.scene.active_buffer()
+    shown_before = shown.copy()
+    asked = answer_overwrite_dialog(accept=True)
+
+    key(record.view, Qt.Key.Key_Return)
+
+    assert len(asked) == 2, "asked once at the release and once at the put-down"
+    assert not record.view.floating_controller().is_active()
+    assert record.stack.index() == index + 1
+    first_colours = [tuple(colour) for colour in first.palette.colors()]
+    assert (
+        _entries(record),
+        _panel_colours(win),
+        first_colours,
+        sorted({int(n) for n in buffer.data.flat if n >= len(first_colours)}),
+    ) == (_SIX, _SIX, _SIX + [CLEAR], []), (
+        "(palette on screen, palette panel, palette of the drawing the pixels "
+        "came from, numbers there without an entry)"
+    )
+    assert {int(buffer.data[y, x]) for x, y in _LEFT_PLACE} == {len(_SIX)}
+    assert shown == shown_before, "the drawing on screen was written"
+
+    win._undo_action.trigger()
+    assert record.stack.index() == index
+    assert buffer == before
+    assert [tuple(colour) for colour in first.palette.colors()] == _SIX
+    assert (_entries(record), _panel_colours(win)) == (_SIX, _SIX)
+    assert shown == shown_before

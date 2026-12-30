@@ -47,7 +47,7 @@ from pixelart_creator.logic.document import (
     iter_masked_nodes,
 )
 from pixelart_creator.logic.edit_trace import EditTrace
-from pixelart_creator.logic.history import Command, PixelEdit
+from pixelart_creator.logic.history import Command
 from pixelart_creator.logic.pixel_buffer import PixelBuffer
 
 #: Called with the dirty rect (scene/pixel coords) after every apply/revert so
@@ -129,7 +129,10 @@ def _fire_record_trace(
 
 
 class PaintCommand(QUndoCommand):
-    """A single undoable stroke: one :class:`PixelEdit`, one dirty rect (CL-9).
+    """A single undoable stroke: one pixel command, one dirty rect (CL-9).
+
+    The command is a :class:`PixelEdit`, or a ``PaletteEntryCommand`` around one
+    when the operation also adds the transparent entry (REQ-P2-LOGIC-038).
 
     The ``edit`` has already been applied to its buffer by ``record_edit`` (it
     was built with ``execute=False`` semantics), so the first ``redo()`` — which
@@ -137,7 +140,7 @@ class PaintCommand(QUndoCommand):
     subsequent redos (after an undo) re-run ``execute()``.
 
     Args:
-        edit: The reversible pixel edit to bridge.
+        edit: The reversible pixel command to bridge.
         refresh: Callback repainting the dirty rect (D5); receives ``dirty_rect``.
         dirty_rect: Bounding rect of the changed pixels, in scene/pixel coords.
         text: Undo-menu label; defaults to the edit's own label.
@@ -152,7 +155,7 @@ class PaintCommand(QUndoCommand):
 
     def __init__(
         self,
-        edit: PixelEdit,
+        edit: Command,
         refresh: RefreshCallback,
         dirty_rect: QRectF,
         text: str = "",
@@ -162,7 +165,7 @@ class PaintCommand(QUndoCommand):
         record_trace: Optional[RecordTraceCallback] = None,
         document: Optional[Document] = None,
     ) -> None:
-        """Bridge a pre-applied :class:`PixelEdit` to one ``QUndoCommand``.
+        """Bridge a pre-applied pixel command to one ``QUndoCommand``.
 
         Args:
             record_trace: Optional callback reporting this edit's

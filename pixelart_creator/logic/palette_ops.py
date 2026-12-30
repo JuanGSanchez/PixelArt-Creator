@@ -32,7 +32,7 @@ REQ-P3-LOGIC-013, -014, -018, -019, -020; REQ-P3-UI-014 (logic support).
 from __future__ import annotations
 
 from enum import Enum
-from typing import List, Mapping, Optional, Sequence
+from typing import List, Mapping, Optional
 
 import numpy as np
 import numpy.typing as npt
@@ -43,6 +43,7 @@ from pixelart_creator.logic.color import RGBA, is_rgba, rgba
 from pixelart_creator.logic.edit_trace import EditTarget
 from pixelart_creator.logic.palette import Palette, PaletteError
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
+from pixelart_creator.logic.removed_pixels import transparent_index
 from pixelart_creator.logic.selection import SelectionMask
 
 __all__ = [
@@ -259,11 +260,6 @@ def make_swap_command(
 # -- indexed-mode conversion (REQ-P3-UI-014 logic support) --------------------
 
 
-def _transparent_index(colors: Sequence[RGBA]) -> Optional[int]:
-    """Return the lowest index of an alpha-0 colour, or ``None``."""
-    return next((i for i, color in enumerate(colors) if color[3] == 0), None)
-
-
 def _nearest_index_map(
     unique: npt.NDArray[np.int64], pal: npt.NDArray[np.int64]
 ) -> npt.NDArray[np.intp]:
@@ -322,7 +318,7 @@ def to_indexed(
 
     unique, inverse = unique_rgba_inverse(buffer.data.reshape(-1, 4))
     visible = unique[:, 3] != 0
-    transparent = _transparent_index(colors)
+    transparent = transparent_index(colors)
     # Restricted before any distance is taken; ascending, so ties still resolve
     # to the lower palette index.
     candidates = [i for i, color in enumerate(colors) if color[3]]

@@ -14,16 +14,19 @@ Krita: lift, drag, drop.
 
 ## Before you start: make a selection
 
-The float lifts whatever selection is already active. Make one first with the
-**rectangle**, **lasso** or **magic-wand** selection tools — the floating move
-does **not** create a new selection shape, it reuses the mask you already have.
+With Rectangle select or Lasso select active, the float lifts the selection that
+is already active. Make one first with the **rectangle** or **lasso** selection
+tool — the floating move does **not** create a new selection shape, it reuses the
+mask you already have. A **Magic wand** selection cannot be lifted or moved:
+pressing with the Magic wand makes a new selection, and choosing Rectangle select
+or Lasso select discards the current one.
 
 ## Lift and move (drag)
 
-1. With one of the selection tools (Rectangle select, Lasso select or Magic wand) active, **press inside** the active selection.
+1. With Rectangle select or Lasso select active, **press inside** the active selection.
    The masked pixels lift into a floating preview.
 2. **Drag.** The floated colours follow the cursor; the origin region reads as
-   **cleared to transparent** (index 0 in indexed mode) in the live preview.
+   **cleared to transparent** in the live preview.
 3. The underlying pixels are **not yet modified** — only the preview changes.
 
 Pressing **outside** the active selection does **not** lift; it starts a new
@@ -62,10 +65,17 @@ The float **commits** on any of:
 
 On commit the change is applied as **exactly one undoable step**:
 
-- **Move** — the origin is written transparent (index 0 in indexed mode) and the
+- **Move** — the origin is written transparent and the
   colours are stamped at the destination.
 - **Copy** — the colours are stamped at the destination and the origin is left
   unchanged.
+
+In an **indexed** drawing, the place a move takes pixels from becomes
+transparent, in the live preview and after the commit. If the palette has no
+transparent colour, one is added when you commit, and one **Undo** removes both
+the move and that colour. If the palette is full (256 colours) and has none,
+colour 0 stays there. The eraser and **Delete** do the same with the pixels they
+remove.
 
 After a commit the selection mask **follows to the destination**.
 

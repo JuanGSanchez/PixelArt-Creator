@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Accepted** |
+| Status | **Superseded in part** (the index `0` of pin 4, for the RotSprite command; the rest stands) |
 | Date | 2026-07-02 |
 | Author | Architecture |
 | Feature | `phase-2-advanced-drawing` |
 | Supersedes | — |
-| Superseded by | — |
+| Superseded by | ADR-0081 — in part: the index `0` of pin 4 for the RotSprite command, with and without a selection. The default of the function `rotsprite` stays index `0` |
 
 ## Context
 

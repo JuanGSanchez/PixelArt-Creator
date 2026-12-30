@@ -7,13 +7,23 @@ Zero Qt; deterministic and portable.
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import inspect
 import tracemalloc
+from types import ModuleType
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pixelart_creator.logic.constants import MAX_CANVAS_HEIGHT, MAX_CANVAS_WIDTH
+from pixelart_creator.logic.color import TRANSPARENT
+from pixelart_creator.logic.constants import (
+    MAX_CANVAS_HEIGHT,
+    MAX_CANVAS_WIDTH,
+    MAX_PALETTE_SIZE,
+)
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.logic.selection import rect_mask
 from pixelart_creator.logic.transform import (
@@ -30,6 +40,45 @@ RED = (255, 0, 0, 255)
 GREEN = (0, 255, 0, 255)
 BLUE = (0, 0, 255, 255)
 YELLOW = (255, 255, 0, 255)
+
+#: Six opaque entries; entry 0 is opaque black.
+OPAQUE6 = [(i * 40, i * 10, 0, 255) for i in range(6)]
+#: A transparent entry that is neither entry 0 nor the last one.
+CLEAR_AT_5 = OPAQUE6[:5] + [TRANSPARENT] + OPAQUE6[5:]
+#: A full palette with no transparent entry.
+FULL = [(i, 255 - i, 7, 255) for i in range(MAX_PALETTE_SIZE)]
+#: palette -> (number a removed pixel takes, colours after the operation)
+CASES = {
+    "transparent-entry": (CLEAR_AT_5, 5, CLEAR_AT_5),
+    "none-transparent": (OPAQUE6, 6, OPAQUE6 + [TRANSPARENT]),
+    "full": (FULL, 0, FULL),
+}
+
+
+def _removed_pixels() -> ModuleType:
+    name = "pixelart_creator.logic.removed_pixels"
+    assert (
+        importlib.util.find_spec(name) is not None
+    ), "logic/removed_pixels.py does not exist"
+    return importlib.import_module(name)
+
+
+def _with_palette(fn, *args, palette, **kwargs):
+    """Call ``fn``, passing ``palette`` only when its signature takes it.
+
+    Without the keyword the call still runs, so the test fails on what the
+    pixels hold and not on a ``TypeError``. The keyword has its own test.
+    """
+    if "palette" in inspect.signature(fn).parameters:
+        kwargs["palette"] = palette
+    return fn(*args, **kwargs)
+
+
+def _assert_takes_palette(fn) -> None:
+    parameter = inspect.signature(fn).parameters.get("palette")
+    assert parameter is not None, f"{fn.__name__} takes no palette"
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is None
 
 
 class _Holder:
@@ -397,3 +446,226 @@ def test_property_whole_buffer_transform_reversible(data, w, h):
         cmd.execute()
         cmd.undo()
         assert holder.buffer == snapshot
+
+
+# --- SC-L010-4 and SC-U009-4/-5: selection transforms, indexed (OF14) ------
+
+
+def _scale_to_two(sub: PixelBuffer) -> PixelBuffer:
+    return scale_nearest(sub, 2, 2)
+
+
+#: transform -> (selection width, height, width and height the result covers)
+_UNCOVERING = {
+    "rotate-cw": (rotate_90_cw, 4, 2, 2, 2),
+    "rotate-ccw": (rotate_90_ccw, 4, 2, 2, 2),
+    "scale-down": (_scale_to_two, 4, 4, 2, 2),
+}
+
+
+def _indexed_selection(width: int, height: int):
+    """An 8x8 drawing of entry 2; the selection at (1,1) holds entries 1, 3, 4."""
+    buf = PixelBuffer(8, 8, ColorMode.INDEXED, fill=2)
+    for y in range(height):
+        for x in range(width):
+            buf.set_pixel(1 + x, 1 + y, (1, 3, 4)[(x + 2 * y) % 3])
+    return buf, rect_mask(8, 8, 1, 1, width, height)
+
+
+def _transform(buf, transform, mask, palette):
+    return _with_palette(
+        make_transform_command,
+        _Holder(buf),
+        transform,
+        mask,
+        target=None,
+        palette=palette,
+    )
+
+
+def test_req_p2_logic_010_make_transform_command_takes_a_palette():
+    _assert_takes_palette(make_transform_command)
+
+
+@pytest.mark.parametrize("case", list(CASES))
+@pytest.mark.parametrize("name", list(_UNCOVERING))
+def test_sc_l010_4_uncovered_selection_pixels_are_removed_places(name, case):
+    transform, width, height, covered_w, covered_h = _UNCOVERING[name]
+    colors, removed, after = CASES[case]
+    buf, mask = _indexed_selection(width, height)
+    before = buf.copy()
+    palette = Palette(colors)
+    result = transform(before.region(1, 1, width, height))
+    expected = before.copy()
+    for y in range(height):
+        for x in range(width):
+            covered = x < covered_w and y < covered_h
+            value = result.get_pixel(x, y) if covered else removed
+            expected.set_pixel(1 + x, 1 + y, value)
+    cmd = _transform(buf, transform, mask, palette)
+    assert buf == before and palette.colors() == colors  # unapplied
+    cmd.execute()
+    assert buf == expected  # also: no new number but the removed one (NFR-4)
+    assert palette.colors() == after
+    cmd.undo()
+    assert buf == before and palette.colors() == colors
+    cmd.execute()
+    assert buf == expected and palette.colors() == after
+
+
+@pytest.mark.parametrize("name", list(_UNCOVERING))
+def test_sc_l010_4_selection_pixels_that_were_empty_stay_empty(name):
+    transform, width, height, _cw, _ch = _UNCOVERING[name]
+    buf = PixelBuffer(8, 8, ColorMode.INDEXED, fill=5)
+    before = buf.copy()
+    palette = Palette(CLEAR_AT_5)
+    mask = rect_mask(8, 8, 1, 1, width, height)
+    _transform(buf, transform, mask, palette).execute()
+    assert buf == before
+    assert palette.colors() == CLEAR_AT_5
+
+
+@pytest.mark.parametrize(
+    "transform, width, height",
+    [
+        (flip_horizontal, 4, 2),
+        (flip_vertical, 4, 2),
+        (rotate_90_cw, 4, 4),
+        (rotate_90_ccw, 4, 4),
+    ],
+    ids=["flip-h", "flip-v", "square-cw", "square-ccw"],
+)
+def test_sc_u009_4_flips_and_square_rotation_add_no_entry(transform, width, height):
+    buf, mask = _indexed_selection(width, height)
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    cmd = _transform(buf, transform, mask, palette)
+    cmd.execute()
+    assert buf.region(1, 1, width, height) == transform(
+        before.region(1, 1, width, height)
+    )
+    assert palette.colors() == OPAQUE6
+    cmd.undo()
+    assert buf == before and palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize("name", list(_UNCOVERING))
+def test_req_p2_logic_038_indexed_transform_without_a_palette_raises(name):
+    rp = _removed_pixels()
+    transform, width, height, _cw, _ch = _UNCOVERING[name]
+    buf, mask = _indexed_selection(width, height)
+    with pytest.raises(rp.RemovedPixelError):
+        make_transform_command(_Holder(buf), transform, mask, target=None)
+
+
+# --- ADR-0081 D1, D2: a transform and a removed place (W931) ---------------
+# 6 is the number the new entry of OPAQUE6 takes; a drawing may hold it already.
+
+
+def _assert_no_entry(buf, transform, mask, region, palette, colors):
+    """Do, undo, redo: the pixels transform and the palette never changes."""
+    before = buf.copy()
+    expected = transform(before.region(*region))
+    assert expected != before.region(*region), "the transform must move a pixel"
+    cmd = _transform(buf, transform, mask, palette)
+    cmd.execute()
+    assert buf.region(*region) == expected
+    assert palette.colors() == colors
+    cmd.undo()
+    assert buf == before and palette.colors() == colors
+    cmd.execute()
+    assert buf.region(*region) == expected and palette.colors() == colors
+
+
+def test_adr_0081_d1_flip_over_the_one_colour_new_number_adds_no_entry():
+    """W929's case: a 2 x 1 selection holding 0 and 1, a palette of one colour."""
+    buf = PixelBuffer(2, 1, ColorMode.INDEXED)
+    buf.set_pixel(1, 0, 1)
+    colors = OPAQUE6[:1]
+    _assert_no_entry(
+        buf,
+        flip_horizontal,
+        rect_mask(2, 1, 0, 0, 1, 0),
+        (0, 0, 2, 1),
+        Palette(colors),
+        colors,
+    )
+
+
+@pytest.mark.parametrize(
+    "transform, width, height",
+    [
+        (flip_horizontal, 4, 2),
+        (flip_vertical, 4, 2),
+        (rotate_90_cw, 4, 4),
+        (rotate_90_ccw, 4, 4),
+    ],
+    ids=["flip-h", "flip-v", "square-cw", "square-ccw"],
+)
+def test_adr_0081_d1_flip_and_square_rotation_of_the_new_number_add_no_entry(
+    transform, width, height
+):
+    buf, mask = _indexed_selection(width, height)
+    buf.set_pixel(1, 1, len(OPAQUE6))
+    _assert_no_entry(
+        buf, transform, mask, (1, 1, width, height), Palette(OPAQUE6), OPAQUE6
+    )
+
+
+def test_adr_0081_d1_scaling_down_the_new_number_adds_the_entry():
+    """Every selected pixel holds 6: no number changes, three quarters go."""
+    buf = PixelBuffer(8, 8, ColorMode.INDEXED, fill=2)
+    buf.fill_rect(1, 1, 4, 4, len(OPAQUE6))
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    cmd = _transform(buf, _scale_to_two, rect_mask(8, 8, 1, 1, 4, 4), palette)
+    assert buf == before and palette.colors() == OPAQUE6  # unapplied
+    cmd.execute()
+    assert buf == before
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    cmd.undo()
+    assert buf == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert buf == before and palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+@pytest.mark.parametrize(
+    "transform, width, height",
+    [
+        (flip_horizontal, 4, 2),
+        (flip_vertical, 4, 2),
+        (rotate_90_cw, 4, 4),
+        (rotate_90_ccw, 4, 4),
+    ],
+    ids=["flip-h", "flip-v", "square-cw", "square-ccw"],
+)
+def test_adr_0081_d2_flip_and_square_rotation_need_no_palette(transform, width, height):
+    buf, mask = _indexed_selection(width, height)
+    before = buf.copy()
+    cmd = make_transform_command(_Holder(buf), transform, mask, target=None)
+    cmd.execute()
+    assert buf.region(1, 1, width, height) == transform(
+        before.region(1, 1, width, height)
+    )
+    cmd.undo()
+    assert buf == before
+
+
+@pytest.mark.parametrize(
+    "transform, mask",
+    [
+        (_scale_to_two, rect_mask(8, 8, 1, 1, 4, 4)),
+        (flip_horizontal, None),
+        (_scale_to_two, None),
+    ],
+    ids=["selection-uncovering", "canvas-flip", "canvas-scale"],
+)
+def test_adr_0081_d1_rgba_transform_with_a_palette_is_not_wrapped(transform, mask):
+    rp = _removed_pixels()
+    buf = PixelBuffer(8, 8, fill=TRANSPARENT)
+    buf.fill_rect(1, 1, 3, 2, RED)
+    palette = Palette(OPAQUE6)
+    cmd = _transform(buf, transform, mask, palette)
+    assert not isinstance(cmd, rp.PaletteEntryCommand)
+    cmd.execute()
+    assert palette.colors() == OPAQUE6
