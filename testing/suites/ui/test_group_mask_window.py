@@ -48,8 +48,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QUndoStack
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QGuiApplication, QUndoStack
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
 from pixelart_creator.data import project_io as pio
@@ -79,6 +80,9 @@ from testing.suites.ui._ui_helpers import (
     move,
     prepare_for_click,
     press,
+    real_move_pixel,
+    real_press_pixel,
+    real_release_pixel,
     release,
     viewport_point_for_pixel,
 )
@@ -1541,11 +1545,14 @@ def test_the_picture_follows_a_change_received_for_a_frame_not_on_screen(
 def test_the_picture_follows_a_stroke_while_another_row_and_frame_are_chosen(
     qtbot, window: Main_Window, theme: str, tmp_path: Path
 ):
-    """REQ-P4-UI-012: the stroke keeps its layer while the button is down.
+    """REQ-P4-UI-012 for the row, REQ-P1-UI-027 for the frame, during a stroke.
 
-    Another row is selected, then the other frame is shown and left again, and
-    the stroke goes on painting "L1" of the first frame. After the change of
-    frame only the rectangle just painted is compared.
+    The button is held, by real mouse events. Another row is selected and the
+    stroke goes on painting "L1" (REQ-P4-UI-012). Then the other frame is asked
+    for: while the stroke is held it is not shown, and the stroke goes on in the
+    first frame (REQ-P1-UI-027, the result of SC-P1-UI-027-18). After the
+    release the other frame is shown when it is asked for, and the first frame
+    again after it.
     """
     opened = _open(window, tmp_path / "art.pixproj", _two_groups(frames=2))
     view = _view_to_paint_layer_pixels(window, _L1)
@@ -1553,34 +1560,60 @@ def test_the_picture_follows_a_stroke_while_another_row_and_frame_are_chosen(
     layer = _by_name(opened)["L1"]
     buffers = _buffers(opened)
     window._set_active_color(_GREEN)
+    # Under real mouse events the colour square of that change follows the
+    # pointer and covers pixels of the drawing. It is no part of the picture.
+    square = window.active_tab().feedback_overlay
+    square.animation.stop()
+    square.hide()
     wrong: List[str] = []
 
     _note_differences(wrong, "before the stroke", opened, view)
     assert not wrong, "the comparison fails with nothing painted: " + wrong[0]
-    press(view, *_NEAR)
-    _note_differences(wrong, "press", opened, view)
-    move(view, *_FAR)
-    _note_differences(wrong, f"move to {_FAR}", opened, view)
+    try:
+        real_press_pixel(view, *_NEAR)
+        _note_differences(wrong, "press", opened, view)
+        real_move_pixel(view, *_FAR)
+        _note_differences(wrong, f"move to {_FAR}", opened, view)
 
-    _select(window, _L2)
-    assert view.scene().active_buffer() is _by_name(opened)["L2"].buffer
-    held = layer.buffer.data.copy()
-    move(view, *_NEAR)
-    assert not np.array_equal(layer.buffer.data, held), "the way back painted nothing"
-    _note_differences(wrong, "move with another row selected", opened, view)
+        _select(window, _L2)
+        assert view.scene().active_buffer() is _by_name(opened)["L2"].buffer
+        held = layer.buffer.data.copy()
+        real_move_pixel(view, *_NEAR)
+        assert not np.array_equal(
+            layer.buffer.data, held
+        ), "the way back painted nothing"
+        _note_differences(wrong, "move with another row selected", opened, view)
 
-    _show_frame(window, 1)
-    _show_frame(window, 0)
-    held = layer.buffer.data.copy()
-    move(view, *_BEYOND)
-    assert not np.array_equal(layer.buffer.data, held), "the stroke did not go on"
-    _note_painted(wrong, "move after the return", opened, view, _NEAR, _BEYOND)
-    release(view, *_BEYOND)
+        # The request of _show_frame, without its demand that the frame changes.
+        window._timeline_panel._strip.setCurrentRow(1)
+        QApplication.processEvents()
+        assert view.scene().frame_index == 0, "another frame is shown in a stroke"
+        assert window._active_frame == 0, "another frame became the active one"
+        held = layer.buffer.data.copy()
+        real_move_pixel(view, *_BEYOND)
+        assert not np.array_equal(layer.buffer.data, held), "the stroke did not go on"
+        _note_differences(wrong, "move after the refused frame", opened, view)
+        real_release_pixel(view, *_BEYOND)
+    finally:
+        if QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            real_release_pixel(view, *_BEYOND)  # never leave the button held
 
     after = _buffers(opened)
     changed = [key for key in buffers if buffers[key] != after[key]]
     assert changed == [(0, "L1", "pixels")], "the stroke painted another buffer"
     assert _stack(window).count() == 1
+    # Asked again as a user asks, by a click on the frame: the strip's highlight
+    # stayed on the refused frame, and choosing its row again sends nothing.
+    strip = window._timeline_panel._strip
+    QTest.mouseClick(
+        strip.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        strip.visualItemRect(strip.item(1)).center(),
+    )
+    assert view.scene().frame_index == 1, "the other frame is not shown"
+    _show_frame(window, 0)
+    _note_painted(wrong, "after the return", opened, view, _NEAR, _BEYOND)
     assert not wrong, "the canvas shows an old picture\n" + "\n".join(wrong)
 
 

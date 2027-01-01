@@ -263,6 +263,7 @@ from pixelart_creator.ui.export_actions import (
 from pixelart_creator.ui.export_worker import Export_Controller
 from pixelart_creator.ui.extract_palette_dialog import Extract_Palette_Dialog
 from pixelart_creator.ui.frame_tags_panel import Frame_Tags_Panel
+from pixelart_creator.ui.gesture_guard import GestureGuard, GuardedUndoStack
 from pixelart_creator.ui.guides_rulers_overlay import Guides_Rulers_Overlay
 from pixelart_creator.ui.i18n import LanguageManager
 from pixelart_creator.ui.image_import import decode_image
@@ -753,6 +754,10 @@ class Main_Window(QMainWindow):
         self._shortcut_focus_guard = Shortcut_Focus_Guard(app)
         app.installEventFilter(self._shortcut_focus_guard)
         self._language_manager = LanguageManager(app, parent=self)
+        #: No command runs while a gesture is held (REQ-P1-UI-027): one
+        #: guard for every tab's canvas and stack and the tilemap canvas.
+        self._guard = GestureGuard(self)
+        self._guard.pressRefused.connect(self._notify_press_refused)
         self._undo_group = QUndoGroup(self)
         #: The palette the panels show, and its colours when they were filled.
         self._shown_palette: Optional[Palette] = None
@@ -1003,6 +1008,7 @@ class Main_Window(QMainWindow):
         self._tilemap_layer_dock = self._add_workflow_dock(self._tilemap_layer_panel)
 
         self._tilemap_canvas = Tilemap_Canvas(parent=self)
+        self._tilemap_canvas.set_gesture_guard(self._guard)
         self._tilemap_canvas.autotileChanged.connect(
             self._tilemap_layer_panel.set_autotile_checked
         )
@@ -1094,6 +1100,7 @@ class Main_Window(QMainWindow):
         # No eval/exec is ever performed in ui/ — the panels emit inert DSL
         # ops that the trusted logic dispatcher validates against its allow-list.
         self._automation_controller = Automation_Controller(self)
+        self._automation_controller.set_gesture_guard(self._guard)
         self._automation_controller.resultReady.connect(self._on_automation_result)
         self._automation_controller.failed.connect(self._on_automation_failed)
         self._automation_controller.busyChanged.connect(self._on_automation_busy)
@@ -1102,6 +1109,9 @@ class Main_Window(QMainWindow):
         #: is not itself re-recorded).
         self._pending_automation_ops: Optional[List[Op]] = None
         self._pending_automation_label = ""
+        #: The drawing the run or replay in flight was started on; ``None``
+        #: when no run was noted (REQ-P1-UI-027).
+        self._automation_document: Optional[Document] = None
         #: True while an in-session timelapse playback holds the active tab's
         #: canvas + the shared undo/redo actions read-only (REQ-P9-UI-016);
         #: see ``_on_timelapse_playback_lock_changed``.
@@ -1137,6 +1147,7 @@ class Main_Window(QMainWindow):
         # shutdown_prewarm so no worker / carrier survives GC (the xdist-segfault
         # guard). No eval/exec: model output is data mapped onto the trusted dispatch.
         self._assistant_controller = Assistant_Controller(self)
+        self._assistant_controller.set_gesture_guard(self._guard)
         self._assistant_dock_widget = Assistant_Dock(
             self._assistant_controller,
             self.active_document,
@@ -1282,6 +1293,7 @@ class Main_Window(QMainWindow):
         )
         self._branching_panel = Branching_Panel(self)
         self._branching_panel.set_session(self._branching_session)
+        self._branching_panel.set_gesture_guard(self._guard)
         self._branching_dock = self._add_workflow_dock(self._branching_panel)
         # REQ-P10-UI-014/-025/-026: the open-diff affordance names a branch;
         # this window supplies the active tab's live Document to `supervise` (only
@@ -1420,6 +1432,8 @@ class Main_Window(QMainWindow):
 
         self.new_document()
         self._retranslate()
+        # After the last action is made.
+        self._guard.watch_window(self)
 
         # Offer autosave recovery once the event loop is running (UI-003). Deferred
         # via a zero-timer so it never blocks construction (a modal dialog in
@@ -1470,13 +1484,24 @@ class Main_Window(QMainWindow):
         # _apply_tool_icons, called once more below and again from set_theme.
         self._apply_tool_icons()
 
-        self._undo_action = self._undo_group.createUndoAction(self, self.tr("&Undo"))
+        # The window's own actions, so that each asks the gesture guard: the
+        # group's own would undo inside Qt, past every check.
+        self._undo_action = QAction(self.tr("&Undo"), self)
         self._undo_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_Z)
-        self._redo_action = self._undo_group.createRedoAction(self, self.tr("&Redo"))
+        self._undo_action.triggered.connect(self._on_undo)
+        self._redo_action = QAction(self.tr("&Redo"), self)
         self._redo_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_Y)
-        # Qt fixes the prefix when the action is created (before any catalogue
-        # is installed), so it is re-set from the existing messages after Qt's
-        # own slot runs, on every command-text change and on a language change.
+        self._redo_action.triggered.connect(self._on_redo)
+        for signal in (
+            self._undo_group.canUndoChanged,
+            self._undo_group.canRedoChanged,
+            self._undo_group.activeStackChanged,
+            self._undo_group.indexChanged,
+        ):
+            signal.connect(self._refresh_undo_redo_enabled)
+        self._refresh_undo_redo_enabled()
+        # The text is the translated prefix and the command's own text,
+        # re-set on every command-text change and on a language change.
         self._undo_group.undoTextChanged.connect(self._retranslate_undo_redo)
         self._undo_group.redoTextChanged.connect(self._retranslate_undo_redo)
         self._checkpoints_action = QAction(self)
@@ -2326,8 +2351,7 @@ class Main_Window(QMainWindow):
             record.view.setEnabled(not locked)
             if not locked:
                 record.scene.end_playback_frame()
-        self._undo_action.setEnabled(not locked and self._can_undo())
-        self._redo_action.setEnabled(not locked and self._can_redo())
+        self._refresh_undo_redo_enabled()
         self._refresh_checkpoints_action()
         self._refresh_convert_actions()
 
@@ -2707,9 +2731,10 @@ class Main_Window(QMainWindow):
         scene.prewarmStarted.connect(self._on_prewarm_started)
         scene.prewarmAdvanced.connect(self._on_prewarm_advanced)
         scene.prewarmFinished.connect(self._on_prewarm_finished)
-        stack = QUndoStack(self)
+        stack = GuardedUndoStack(self._guard, self)
         self._undo_group.addStack(stack)
         view = Canvas_View(scene, stack)
+        view.set_gesture_guard(self._guard)
         # (REQ-IS-UI-026): watch this viewport's left-button press/release
         # to suppress the feedback squares for the life of a stroke. Never
         # consumes the event (Main_Window.eventFilter always returns False),
@@ -3067,6 +3092,8 @@ class Main_Window(QMainWindow):
 
     def _on_frame_selected(self, index: int) -> None:
         """Select the active (canvas-displayed) frame on a timeline click (no undo)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -3085,6 +3112,8 @@ class Main_Window(QMainWindow):
         :meth:`_on_frame_advanced`'s playback pattern. Pushes no command
         (frame navigation is view state).
         """
+        if self._guard.refuses_command():
+            return
         self._on_frame_selected(index)
         self._timeline_panel.select_frame(index)
 
@@ -3120,6 +3149,8 @@ class Main_Window(QMainWindow):
 
     def _on_frame_scrubbed(self, index: int) -> None:
         """Scrub on a timeline drag, showing the frame under the cursor (no undo)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -3134,6 +3165,8 @@ class Main_Window(QMainWindow):
         the transport waits and this slot only advances the timeline/view once the
         frame is actually shown, so the marker never runs ahead of a blank frame.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -3250,6 +3283,7 @@ class Main_Window(QMainWindow):
         """Close the document tab at ``index``."""
         if not 0 <= index < len(self._tabs_data):
             return
+        self._end_gestures_before_leaving()
         # Stop any playback so the timer never advances a closed document.
         self._playback_controls.stop()
         record = self._tabs_data.pop(index)
@@ -3561,6 +3595,13 @@ class Main_Window(QMainWindow):
             UI_NOTICE_DURATION_MS,
         )
 
+    def _notify_press_refused(self) -> None:
+        """Say why a press did nothing: a job is writing (REQ-P1-UI-027)."""
+        self.statusBar().showMessage(
+            self.tr("A job is changing the drawing. Press again when it has finished."),
+            UI_NOTICE_DURATION_MS,
+        )
+
     def _notify_layer_locked(self) -> None:
         """Non-blocking notice that a mask attach/edit/remove was refused.
 
@@ -3712,7 +3753,15 @@ class Main_Window(QMainWindow):
 
     # -- slots ------------------------------------------------------------
 
+    def _end_gestures_before_leaving(self) -> None:
+        """End a held gesture before the drawing it is on is left."""
+        if self._active_view is not None:
+            self._active_view.abandon_pending_click()
+            self._active_view.finish_gesture()
+        self._tilemap_canvas.finish_gesture()
+
     def _on_tab_changed(self, index: int) -> None:
+        self._end_gestures_before_leaving()
         # Commit a live float on the view being left before switching (a float is
         # a transient edit state, committed on tool/tab switch — REQ-P2-UI-033).
         outgoing_scene: Optional[CanvasScene] = None
@@ -3790,6 +3839,10 @@ class Main_Window(QMainWindow):
     def _on_tool_action(self) -> None:
         action = self.sender()
         if isinstance(action, QAction):
+            if self._guard.refuses_command():
+                # Qt has already checked the new button: put the old back.
+                self._tool_actions[self._active_tool_id].setChecked(True)
+                return
             record = self.active_tab()
             # Commit a live float before the tool changes (REQ-P2-UI-033).
             if record is not None:
@@ -4069,6 +4122,8 @@ class Main_Window(QMainWindow):
 
     def _on_palette_swap(self) -> None:
         """Define + apply an index remap as one command (REQ-P3-UI-013)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or self._refuse_uneditable_target(record):
             return
@@ -4135,6 +4190,8 @@ class Main_Window(QMainWindow):
         that cannot keep transparency is refused: the user is told why and
         nothing changes.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or not self._put_down_lifted_pixels(record):
             return
@@ -4190,6 +4247,8 @@ class Main_Window(QMainWindow):
         every frame's single indexed layer to RGBA **and** ``Document.mode`` in one
         step (ADR-0008 D4). Exactly one command is pushed onto the undo stack.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or not self._put_down_lifted_pixels(record):
             return
@@ -4279,6 +4338,8 @@ class Main_Window(QMainWindow):
 
     def _show_checkpoints(self) -> None:
         """Edit > Checkpoints…: list the active document's checkpoints."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or not self._put_down_lifted_pixels(record):
             return
@@ -5044,6 +5105,8 @@ class Main_Window(QMainWindow):
         materialised/merged document is bound to the active scene + rebinds the
         real-time session so later remote updates apply to it.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or not isinstance(document, Document):
             return
@@ -5507,6 +5570,8 @@ class Main_Window(QMainWindow):
         record.view.set_selection(inverted if not inverted.is_empty else None)
 
     def _on_clear_selection(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or self._refuse_uneditable_target(record):
             return
@@ -5654,6 +5719,8 @@ class Main_Window(QMainWindow):
         )
 
     def _on_scale(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5718,6 +5785,8 @@ class Main_Window(QMainWindow):
         one :class:`CanvasResizeCommand`, which restores all of them, so the
         whole document-wide resize undoes in a single step (F1/FIX-05).
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5749,6 +5818,8 @@ class Main_Window(QMainWindow):
         record.stack.push(command)
 
     def _on_rotsprite(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -6127,12 +6198,19 @@ class Main_Window(QMainWindow):
         """Switch the active tilemap stamping tool (stamp / erase / fill)."""
         action = self.sender()
         if isinstance(action, QAction):
+            if self._guard.refuses_command():
+                held = self._tilemap_canvas.active_tool()
+                for other in self._tilemap_tool_group.actions():
+                    other.setChecked(other.data() == held)
+                return
             tool = action.data()
             if isinstance(tool, TilemapTool):
                 self._tilemap_canvas.set_tool(tool)
 
     def _on_new_tileset_from_image(self) -> None:
         """Load an image, slice it into a tileset, attach it to the document."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -6194,6 +6272,8 @@ class Main_Window(QMainWindow):
 
     def _on_new_tilemap(self) -> None:
         """Create an infinite tilemap (with one layer + attached tilesets)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -6217,6 +6297,8 @@ class Main_Window(QMainWindow):
 
     def _on_import_tiled(self) -> None:
         """Import a Tiled JSON map into the active document (defensive load)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -6356,8 +6438,8 @@ class Main_Window(QMainWindow):
         """Dispatch DSL ``ops`` on the active document off-thread (UI-004/-006/-007).
 
         The trusted engine runs on the worker; the resulting reversible command is
-        marshalled back to :meth:`_on_automation_result`, which pushes it onto the
-        active tab's undo stack as one :class:`AutomationCommand` (the observable
+        marshalled back to :meth:`_on_automation_result`, which pushes it onto
+        that document's undo stack as one :class:`AutomationCommand` (the observable
         mutation is strictly GUI-thread). The panels emit inert DSL ops — this
         window never interprets script/plugin content and performs **no**
         ``eval``/``exec`` (Article VII).
@@ -6367,7 +6449,10 @@ class Main_Window(QMainWindow):
             return
         self._pending_automation_ops = list(ops)
         self._pending_automation_label = label
-        self._automation_controller.submit(make_dispatch_job(document, list(ops)))
+        self._automation_document = document
+        self._automation_controller.submit(
+            make_dispatch_job(document, list(ops), self._guard)
+        )
 
     def _on_replay_requested(self, macro: Macro, label: str) -> None:
         """Replay ``macro`` on the active document as one undoable command (UI-002).
@@ -6381,10 +6466,24 @@ class Main_Window(QMainWindow):
             return
         self._pending_automation_ops = None
         self._pending_automation_label = label
-        self._automation_controller.submit(make_replay_job(document, macro))
+        self._automation_document = document
+        self._automation_controller.submit(
+            make_replay_job(document, macro, self._guard)
+        )
+
+    def _tab_for_result(self, started_on: Optional[Document]) -> Optional[_DocTab]:
+        """Return the tab a job's result goes to (REQ-P1-UI-027).
+
+        The tab that holds ``started_on``, that very object, shown or not, and
+        ``None`` when no tab holds it any more. With no drawing noted, the tab
+        shown.
+        """
+        if started_on is None:
+            return self.active_tab()
+        return next((t for t in self._tabs_data if t.document is started_on), None)
 
     def _on_automation_result(self, command: Command) -> None:
-        """Push a completed automation edit onto the active undo stack (UI-009).
+        """Push a completed automation edit onto its drawing's undo stack (UI-009).
 
         The worker returns one **unapplied** reversible command with the document
         restored to its pre-run state; wrapping it in a single
@@ -6392,17 +6491,26 @@ class Main_Window(QMainWindow):
         exactly one undoable step. If a recording is active and this run was a
         script / batch / procgen (not a replay), its DSL ops are captured into the
         recording (REQ-P8-LOGIC-004).
+
+        A result whose drawing no tab holds any more is dropped, and one for a
+        drawing that is not shown is not recorded on a branch (REQ-P1-UI-027).
         """
-        record = self.active_tab()
-        if record is None or command is None:
+        if self._guard.refuses_command():
+            self._pending_automation_ops = None  # dropped, and not recorded
             return
+        record = self._tab_for_result(self._automation_document)
+        if record is None or command is None:
+            self._pending_automation_ops = None  # dropped, and not recorded
+            return
+        # The recorder writes into the active drawing, whichever it is given.
+        shown = record is self.active_tab()
         label = self._pending_automation_label or self.tr("Automation")
         record.stack.push(
             AutomationCommand(
                 command,
                 record.scene.refresh_all,
                 label,
-                record_trace=self._branching_session.record_traces,
+                record_trace=(self._branching_session.record_traces if shown else None),
                 document=record.document,
             )
         )
@@ -6429,25 +6537,37 @@ class Main_Window(QMainWindow):
         lock (``self._playback_locked``, REQ-P9-UI-016) so this handler can never
         re-enable undo/redo out from under it.
         """
-        self._undo_action.setEnabled(
-            not busy and not self._playback_locked and self._can_undo()
-        )
-        self._redo_action.setEnabled(
-            not busy and not self._playback_locked and self._can_redo()
-        )
+        self._refresh_undo_redo_enabled()
         self._refresh_checkpoints_action()
         if busy:
             self.statusBar().showMessage(self.tr("Running automation…"))
         else:
+            # A result is delivered before its run ends, so it has been read.
+            self._automation_document = None
             self.statusBar().clearMessage()
 
-    def _can_undo(self) -> bool:
-        record = self.active_tab()
-        return record is not None and record.stack.canUndo()
+    # -- Undo and Redo ----------------------------------------------------
 
-    def _can_redo(self) -> bool:
-        record = self.active_tab()
-        return record is not None and record.stack.canRedo()
+    def _refresh_undo_redo_enabled(self, *_signal: object) -> None:
+        """Decide whether Undo and Redo are enabled, for every cause.
+
+        The group's history, a running automation and a timelapse playback
+        are read together, so that no signal of the group takes a lock off.
+        A held gesture disables nothing: the command is refused instead.
+        """
+        free = not (self._playback_locked or self._automation_controller.is_busy())
+        self._undo_action.setEnabled(free and self._undo_group.canUndo())
+        self._redo_action.setEnabled(free and self._undo_group.canRedo())
+
+    def _on_undo(self) -> None:
+        if self._guard.refuses_command():
+            return
+        self._undo_group.undo()
+
+    def _on_redo(self) -> None:
+        if self._guard.refuses_command():
+            return
+        self._undo_group.redo()
 
     def _bind_automation(self, record: "_DocTab") -> None:
         """Point the procgen / batch panels at the active document (view state)."""
@@ -6472,17 +6592,23 @@ class Main_Window(QMainWindow):
         return build_backend(config)
 
     def _on_assistant_edits(self, commands: object, label: str) -> None:
-        """Push one assistant turn's edits onto the active undo stack (UI-003).
+        """Push one assistant turn's edits onto its drawing's undo stack (UI-003).
 
         The worker restored the live document and marshalled back the turn's ordered
         **unapplied** commands; wrapping them in a single :class:`AssistantCommand` and
         pushing it applies them on the GUI thread as exactly one undoable step (the
         observable mutation is strictly GUI-thread). A chat-only turn produces no
         command and reaches here with an empty sequence (nothing is pushed).
+
+        The edits go where the automation's go (REQ-P1-UI-027), by the drawing
+        :meth:`Assistant_Dock.turn_document` names.
         """
-        record = self.active_tab()
+        if self._guard.refuses_command():
+            return
+        record = self._tab_for_result(self._assistant_dock_widget.turn_document())
         if record is None or not commands:
             return
+        shown = record is self.active_tab()
         text = label or self.tr("Assistant edit")
         turn_commands = tuple(cast(Sequence[Command], commands))
         record.stack.push(
@@ -6490,7 +6616,7 @@ class Main_Window(QMainWindow):
                 turn_commands,
                 record.scene.refresh_all,
                 text,
-                record_trace=self._branching_session.record_traces,
+                record_trace=(self._branching_session.record_traces if shown else None),
                 document=record.document,
             )
         )

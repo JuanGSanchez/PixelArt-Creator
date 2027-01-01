@@ -312,6 +312,10 @@ class Tool:
 
     #: Stable identifier used by the toolbar/shortcuts.
     tool_id: str = "tool"
+    #: Whether the tool works by dragging, so that its press holds a gesture
+    #: and no command runs until the release (REQ-P1-UI-027). A tool added
+    #: later follows the rule unless it says otherwise.
+    drags: bool = True
 
     def on_press(self, x: int, y: int, ctx: ToolContext) -> None:
         """Handle a left-button press at floored pixel ``(x, y)``."""

@@ -1809,3 +1809,8 @@ counts what the other holds."""
 MIN_KEPT_JUMPS: int = 2
 """Newest jumps that the undo history keeps whatever their size
 (REQ-P6-LOGIC-035; ADR-0054 D5)."""
+
+# While a gesture is held and a job waits, the window looks this often, in
+# milliseconds, whether the button is really still down. A design choice, not a
+# measurement (REQ-P1-UI-027; plan §7.6 of phase-1-ui-canvas).
+GESTURE_RELEASE_CHECK_MS: int = 100

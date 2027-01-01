@@ -48,12 +48,14 @@ import pytest
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
+    QGuiApplication,
     QImage,
     QKeyEvent,
     QMouseEvent,
     QPainter,
     QUndoStack,
 )
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -62,6 +64,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QInputDialog,
     QListWidget,
+    QWidget,
 )
 
 from pixelart_creator.data import project_io
@@ -373,7 +376,12 @@ def test_sc_u033_2_enter_commits_one_command(make_scene, qtbot):
 
 
 def test_sc_u033_3_tool_switch_commits_one_command(qtbot):
-    """SC-U033-3: switching tools commits the active float as ONE command."""
+    """SC-U033-3: switching tools commits the active float as ONE command.
+
+    State set up: pixels lifted and **no button held**. The press and the move
+    are direct handler calls, so Qt reports no mouse button down. With the
+    button really held the tool does not change (REQ-P1-UI-027).
+    """
     win = _window(qtbot)
     view, _scene, stack, buf = _prep_window_move(win)
     controller = view.floating_controller()
@@ -389,7 +397,12 @@ def test_sc_u033_3_tool_switch_commits_one_command(qtbot):
 
 
 def test_sc_u033_3_tab_switch_commits_one_command(qtbot):
-    """SC-U033-3 (tab variant): switching document tabs commits the leaving float."""
+    """SC-U033-3 (tab variant): switching document tabs commits the leaving float.
+
+    State set up: pixels lifted and **no button held**. The press and the move
+    are direct handler calls, so Qt reports no mouse button down. A change of
+    tab is not refused with the button held either (REQ-P1-UI-027).
+    """
     win = _window(qtbot)
     view, _scene, stack, buf = _prep_window_move(win)
     controller = view.floating_controller()
@@ -1060,9 +1073,10 @@ def test_key_release_other_than_space_falls_through(make_scene, qtbot):
 # =========================================================================
 #
 # The pixels are lifted with real mouse events on the window's own canvas and the
-# command is the window's own. Pixels are still lifted when the command runs
-# either because the button has not been released yet, or because it was released
-# over other pixels and the overwrite question was cancelled.
+# command is the window's own. While the button is held the command does nothing
+# and the release puts the pixels down (REQ-P1-UI-027). Pixels are still lifted
+# with no button held when they were released over other pixels and the
+# overwrite question was cancelled; then the command puts them down first.
 
 _COMMANDS = ["to_indexed", "to_rgba", "checkpoints"]
 _CONVERSIONS = ["to_indexed", "to_rgba"]
@@ -1209,89 +1223,209 @@ def _watch_questions(monkeypatch, probe) -> list:
     return seen
 
 
+@pytest.fixture
+def no_button_left_held():
+    """A test that fails with the button held must not leave it held."""
+    yield
+    if QGuiApplication.mouseButtons() & LEFT:
+        QTest.mouseRelease(QWidget(), LEFT)
+
+
+def _assert_command_does_nothing(win, record, command, asked, opened=()) -> None:
+    """Run ``command`` while the button is held: nothing at all happens."""
+
+    def _state():
+        return (
+            record.document.mode,
+            record.stack.index(),
+            record.stack.count(),
+            record.view.floating_controller().is_active(),
+            _float_place(record),
+            len(asked),
+            len(opened),
+        )
+
+    before = _state()
+    saved = project_io.serialize(record.document)
+    _command_action(win, command).trigger()
+    assert _state() == before, (
+        "the command ran while the button was held: (mode, undo index, undo "
+        "count, still lifted, float, questions, lists opened)"
+    )
+    assert project_io.serialize(record.document) == saved
+
+
 @pytest.mark.parametrize("command", _CONVERSIONS)
+@pytest.mark.usefixtures("no_button_left_held")
 def test_req_p2_ui_033_a_conversion_puts_lifted_pixels_down_first(
     qtbot, theme, answer_overwrite_dialog, command
 ):
-    """REQ-P2-UI-033: one step for the move, then the conversion of the result."""
-    win, record = _command_window(qtbot, theme, command)
+    """REQ-P2-UI-033 (SC-U033-5), REQ-P1-UI-027.
+
+    No button held, the question cancelled at the release: asked again, then one
+    step for the move, then the conversion of the result. Button held: the
+    command does nothing and the release puts the pixels down.
+    """
+    # No button held.
+    win, record = _command_window(qtbot, theme, command, blocker=True)
     view = record.view
-    asked = answer_overwrite_dialog(accept=False)
     original = project_io.serialize(record.document)
     mode = record.document.mode
-    _hold_drag(view, (7, 5))
+    asked = _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog)
     index = record.stack.index()
+    answer_overwrite_dialog(accept=True)
 
     _command_action(win, command).trigger()
 
-    assert asked == [], "asked over an empty destination"
+    assert len(asked) == 2, "the command asked nothing"
     assert record.document.mode is not mode
     assert (view.floating_controller().is_active(), record.stack.index()) == (
         False,
         index + 2,
     ), "(still lifted, undo index): expected the move and then the conversion"
-    assert _occupied(record) == _CLEAR_OF_ALL
-    real_release_pixel(view, 7, 5)
-    assert record.stack.index() == index + 2, "the release added a step"
+    assert _occupied(record) == _OVER_BLOCKER
     win._undo_action.trigger()
     assert record.document.mode is mode
-    assert _occupied(record) == _CLEAR_OF_ALL, "the first Undo took the move too"
+    assert _occupied(record) == _OVER_BLOCKER, "the first Undo took the move too"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+    # Button held.
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    _hold_drag(view, (7, 5))
+    index = record.stack.index()
+
+    _assert_command_does_nothing(win, record, command, asked)
+
+    real_release_pixel(view, 7, 5)
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + 1,
+    ), "(still lifted, undo index): the release puts the pixels down as one step"
+    assert record.document.mode is mode
+    assert _occupied(record) == _CLEAR_OF_ALL
+    assert len(asked) == 2, "asked over an empty destination"
     win._undo_action.trigger()
     assert project_io.serialize(record.document) == original
 
 
+@pytest.mark.usefixtures("no_button_left_held")
 def test_req_p2_ui_033_opening_checkpoints_puts_lifted_pixels_down_first(
     qtbot, theme, answer_overwrite_dialog, checkpoint_list
 ):
-    """REQ-P2-UI-033: put down as one step before the list opens, and kept."""
-    win, record = _command_window(qtbot, theme, "checkpoints")
+    """REQ-P2-UI-033 (SC-U033-6), REQ-P1-UI-027.
+
+    No button held, the question cancelled at the release: asked again, the
+    pixels go down as one step before the list opens, and stay. Button held:
+    the command does nothing and the release puts the pixels down.
+    """
+    # No button held.
+    win, record = _command_window(qtbot, theme, "checkpoints", blocker=True)
     view = record.view
     opened = checkpoint_list(win)
-    asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
+    asked = _lift_onto_blocker_and_refuse(view, answer_overwrite_dialog)
+    index = record.stack.index()
+    answer_overwrite_dialog(accept=True)
+
+    _command_action(win, "checkpoints").trigger()
+
+    assert len(asked) == 2, "the command asked nothing"
+    assert opened == [
+        (False, index + 1, _OVER_BLOCKER, 1)
+    ], "(still lifted, undo index, visible pixels, rows) when the list opened"
+    assert record.stack.index() == index + 1
+    assert _occupied(record) == _OVER_BLOCKER
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+    # Button held.
+    win, record = _command_window(qtbot, theme, "checkpoints")
+    view = record.view
+    checkpoint_list(win)
     original = project_io.serialize(record.document)
     _hold_drag(view, (7, 5))
     index = record.stack.index()
 
-    _command_action(win, "checkpoints").trigger()
+    _assert_command_does_nothing(win, record, "checkpoints", asked, opened)
 
-    assert asked == [], "asked over an empty destination"
-
-    assert opened == [
-        (False, index + 1, _CLEAR_OF_ALL, 1)
-    ], "(still lifted, undo index, visible pixels, rows) when the list opened"
     real_release_pixel(view, 7, 5)
-    assert record.stack.index() == index + 1, "the release added a step"
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + 1,
+    ), "(still lifted, undo index): the release puts the pixels down as one step"
     assert _occupied(record) == _CLEAR_OF_ALL
+    assert len(asked) == 2, "asked over an empty destination"
+    _command_action(win, "checkpoints").trigger()
+    assert opened[1:] == [(False, index + 1, _CLEAR_OF_ALL, 1)], "after the release"
     win._undo_action.trigger()
     assert project_io.serialize(record.document) == original
 
 
 @pytest.mark.parametrize("command", _COMMANDS)
+@pytest.mark.usefixtures("no_button_left_held")
 def test_req_p2_ui_033_a_put_down_that_changes_no_pixel_adds_no_step(
     qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
 ):
-    """REQ-P2-UI-033: dragged back to where it was lifted, then the command."""
+    """REQ-P2-UI-033, REQ-P1-UI-027.
+
+    No button held: a copy onto identical pixels, the question cancelled at the
+    release; then the command, asked again, which adds no step for the put-down.
+    Button held, dragged back to where it was lifted: the command does nothing
+    and the release adds no step.
+    """
+    # No button held. Only a copy can lie over other pixels and change none, so
+    # that the question is asked and the put-down still changes no pixel.
     win, record = _command_window(qtbot, theme, command)
     view = record.view
     opened = checkpoint_list(win)
+    data = record.scene.active_buffer().data
+    data[7:10, 7:10] = data[2:5, 2:5]
+    record.scene.refresh_all()
+    both = _PATTERN | _OVER_BLOCKER
+    assert _occupied(record) == both
     original = project_io.serialize(record.document)
-    _hold_drag(view, (7, 5), (3, 3))
+    asked = answer_overwrite_dialog(accept=False)
+    _ctrl_drag(view, 8, 8)
+    real_release_pixel(view, 8, 8, modifier=CTRL)
+    assert asked == [True]
+    assert view.floating_controller().is_active()
     index = record.stack.index()
     steps = 0 if command == "checkpoints" else 1
-    asked = answer_overwrite_dialog(accept=False)
+    answer_overwrite_dialog(accept=True)
 
     _command_action(win, command).trigger()
 
-    assert asked == [], "asked although nothing moved"
+    assert len(asked) == 2, "the command asked nothing"
     assert (view.floating_controller().is_active(), record.stack.index()) == (
         False,
         index + steps,
-    ), "(still lifted, undo index)"
-    assert len(opened) == (1 if command == "checkpoints" else 0)
-    real_release_pixel(view, 3, 3)
-    assert record.stack.index() == index + steps, "the release added a step"
+    ), "(still lifted, undo index): the put-down added a step"
+    assert _occupied(record) == both
+    assert opened == ([(False, index, both, 1)] if command == "checkpoints" else [])
     if steps:
         win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+    # Button held.
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    checkpoint_list(win)
+    original = project_io.serialize(record.document)
+    _hold_drag(view, (7, 5), (3, 3))
+    index = record.stack.index()
+
+    _assert_command_does_nothing(win, record, command, asked, opened)
+
+    real_release_pixel(view, 3, 3)
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index,
+    ), "(still lifted, undo index): the release added a step"
+    assert len(asked) == 2, "asked although nothing moved"
     assert project_io.serialize(record.document) == original
 
 
@@ -1407,10 +1541,16 @@ def test_req_p2_ui_037_dont_ask_again_ticked_at_the_command_holds_afterwards(
 
 
 @pytest.mark.parametrize("command", _COMMANDS)
+@pytest.mark.usefixtures("no_button_left_held")
 def test_req_p2_ui_037_a_suppressed_confirmation_puts_the_pixels_down_unasked(
     qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
 ):
-    """REQ-P2-UI-037: suppressed for the project; no question, the command goes on."""
+    """REQ-P2-UI-037, REQ-P1-UI-027: suppressed for the project.
+
+    With the button held the command does nothing; the release puts the pixels
+    down unasked. (Only a confirmed question suppresses it, and confirming puts
+    the pixels down, so no state without a button holds them lifted.)
+    """
     win, record = _command_window(qtbot, theme, command, blocker=True)
     view = record.view
     opened = checkpoint_list(win)
@@ -1418,25 +1558,23 @@ def test_req_p2_ui_037_a_suppressed_confirmation_puts_the_pixels_down_unasked(
         CONFIRM_FLOATING_OVERWRITE, "suppressed"
     )
     asked = answer_overwrite_dialog(accept=False)
+    original = project_io.serialize(record.document)
     mode = record.document.mode
     _hold_drag(view, (8, 8))  # with no question to cancel, only a held button lifts
     index = record.stack.index()
-    steps = 1 if command == "checkpoints" else 2
 
-    _command_action(win, command).trigger()
+    _assert_command_does_nothing(win, record, command, asked, opened)
 
+    real_release_pixel(view, 8, 8)
     assert asked == []
     assert (view.floating_controller().is_active(), record.stack.index()) == (
         False,
-        index + steps,
-    ), "(still lifted, undo index)"
+        index + 1,
+    ), "(still lifted, undo index): the release puts the pixels down as one step"
+    assert record.document.mode is mode
     assert _occupied(record) == _OVER_BLOCKER
-    if command == "checkpoints":
-        assert opened == [(False, index + 1, _OVER_BLOCKER, 1)]
-    else:
-        assert record.document.mode is not mode
-    real_release_pixel(view, 8, 8)
-    assert record.stack.index() == index + steps, "the release added a step"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
 
 
 def _ctrl_drag(view, x, y) -> None:
@@ -1449,31 +1587,40 @@ def _ctrl_drag(view, x, y) -> None:
 
 
 @pytest.mark.parametrize("command", _COMMANDS)
+@pytest.mark.usefixtures("no_button_left_held")
 def test_req_p2_ui_033_a_lifted_copy_is_put_down_before_the_command(
     qtbot, theme, answer_overwrite_dialog, checkpoint_list, command
 ):
-    """REQ-P2-UI-033: a copy too: one step with the origin kept, then the command."""
-    win, record = _command_window(qtbot, theme, command)
+    """REQ-P2-UI-033 (SC-U033-5, -6 for a copy), REQ-P1-UI-027.
+
+    No button held, the question cancelled at the release: asked again, one step
+    with the origin kept, then the command. Button held: the command does
+    nothing and the release puts the copy down.
+    """
+    # No button held.
+    win, record = _command_window(qtbot, theme, command, blocker=True)
     view = record.view
     opened = checkpoint_list(win)
     asked = answer_overwrite_dialog(accept=False)
     original = project_io.serialize(record.document)
     mode = record.document.mode
-    both = _PATTERN | _CLEAR_OF_ALL
-    _ctrl_drag(view, 7, 5)
+    both = _PATTERN | _OVER_BLOCKER
+    _ctrl_drag(view, 8, 8)
+    real_release_pixel(view, 8, 8, modifier=CTRL)
+    assert asked == [True]
+    assert view.floating_controller().is_active()
     index = record.stack.index()
     steps = 1 if command == "checkpoints" else 2
+    answer_overwrite_dialog(accept=True)
 
     _command_action(win, command).trigger()
 
-    assert asked == [], "asked over an empty destination"
+    assert len(asked) == 2, "the command asked nothing"
     assert (view.floating_controller().is_active(), record.stack.index()) == (
         False,
         index + steps,
     ), "(still lifted, undo index)"
     assert _occupied(record) == both
-    real_release_pixel(view, 7, 5, modifier=CTRL)
-    assert record.stack.index() == index + steps, "the release added a step"
     if command == "checkpoints":
         assert opened == [(False, index + 1, both, 1)]
     else:
@@ -1481,6 +1628,28 @@ def test_req_p2_ui_033_a_lifted_copy_is_put_down_before_the_command(
         win._undo_action.trigger()
         assert record.document.mode is mode
         assert _occupied(record) == both, "the first Undo took the copy too"
+    win._undo_action.trigger()
+    assert project_io.serialize(record.document) == original
+
+    # Button held.
+    win, record = _command_window(qtbot, theme, command)
+    view = record.view
+    checkpoint_list(win)
+    original = project_io.serialize(record.document)
+    mode = record.document.mode
+    _ctrl_drag(view, 7, 5)
+    index = record.stack.index()
+
+    _assert_command_does_nothing(win, record, command, asked, opened)
+
+    real_release_pixel(view, 7, 5, modifier=CTRL)
+    assert (view.floating_controller().is_active(), record.stack.index()) == (
+        False,
+        index + 1,
+    ), "(still lifted, undo index): the release puts the copy down as one step"
+    assert record.document.mode is mode
+    assert _occupied(record) == _PATTERN | _CLEAR_OF_ALL
+    assert len(asked) == 2, "asked over an empty destination"
     win._undo_action.trigger()
     assert project_io.serialize(record.document) == original
 

@@ -95,6 +95,8 @@ class Assistant_Dock(QDockWidget):
         self._document_provider = document_provider
         self._backend_provider = backend_provider
         self._conversation = Conversation()
+        #: The drawing the turn in flight was started on (REQ-P1-UI-027).
+        self._turn_document: Optional[Document] = None
         #: How many transcript messages have already been rendered (render the tail).
         self._rendered = 0
 
@@ -146,6 +148,14 @@ class Assistant_Dock(QDockWidget):
 
     # -- send / loop drive ------------------------------------------------
 
+    def turn_document(self) -> Optional[Document]:
+        """Return the drawing the turn was started on, or ``None`` with no turn.
+
+        The host reads it while :attr:`editsReady` is being emitted
+        (REQ-P1-UI-027).
+        """
+        return self._turn_document
+
     def _on_send(self) -> None:
         """Append the user's message and drive one bounded turn off the GUI thread."""
         if self._controller.is_busy():
@@ -173,6 +183,7 @@ class Assistant_Dock(QDockWidget):
         )
         self._render_tail()
         self._input.clear()
+        self._turn_document = document
         self._controller.submit(document, self._conversation, backend)
 
     def _on_turn_ready(self, outcome: object) -> None:
@@ -183,9 +194,11 @@ class Assistant_Dock(QDockWidget):
         self._render_tail()
         if outcome.commands:
             self.editsReady.emit(outcome.commands, self.tr("Assistant edit"))
+        self._turn_document = None
 
     def _on_failed(self, message: str) -> None:
         """Surface a turn error in the transcript (never swallowed)."""
+        self._turn_document = None
         self._append_status(
             failure_messages.failure_on_own_line(
                 self.tr("Assistant error: {0}"), "{0}", message

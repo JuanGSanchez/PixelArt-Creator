@@ -63,6 +63,7 @@ loop; model output is data mapped onto the allow-listed dispatch (Article VII).
 from __future__ import annotations
 
 import threading
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Callable, Optional, Sequence, Tuple
 
@@ -71,6 +72,7 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 import pixelart_creator.ui.failure_messages as failure_messages
 from pixelart_creator.logic.assistant import (
     AssistantError,
+    AssistantReply,
     ChatBackend,
     ConfirmationRequest,
     Conversation,
@@ -80,6 +82,7 @@ from pixelart_creator.logic.assistant import (
 )
 from pixelart_creator.logic.document import Document
 from pixelart_creator.logic.history import Command
+from pixelart_creator.ui.gesture_guard import GestureGuard, JobCancelled
 
 __all__ = [
     "TurnOutcome",
@@ -115,6 +118,31 @@ class TurnOutcome:
     conversation: Conversation
     reply: Message
     commands: Tuple[Command, ...] = field(default_factory=tuple)
+
+
+class _Gated_Backend:
+    """A backend that calls ``before_write`` before a reply's first operation.
+
+    A reply with tool calls is what ``run_turn`` applies to the drawing next, so
+    a turn that only talks never takes the gate.
+    """
+
+    def __init__(self, backend: ChatBackend, before_write: Callable[[], None]) -> None:
+        self._backend = backend
+        self._before_write = before_write
+
+    def is_configured(self) -> bool:
+        """Return the wrapped backend's answer."""
+        return self._backend.is_configured()
+
+    def respond(
+        self, conversation: Conversation, tools: Sequence[ToolDescriptor]
+    ) -> AssistantReply:
+        """Ask the wrapped backend, then wait to write if it asked for tools."""
+        reply = self._backend.respond(conversation, tools)
+        if reply.tool_calls:
+            self._before_write()
+        return reply
 
 
 class AssistantWorkerSignals(QObject):
@@ -182,6 +210,8 @@ class Assistant_Worker(QRunnable):
                 # original state, so discarding the outcome leaks no mutation.
                 return
             self._signals.succeeded.emit(self._token, outcome)
+        except JobCancelled:
+            return  # cancelled while it waited: nothing was written.
         except Exception as exc:  # noqa: BLE001 - deliberate UI backstop
             failure_messages.log_failure(exc)
             self._signals.failed.emit(
@@ -232,6 +262,18 @@ class Assistant_Controller(QObject):
         self._confirm_answer = False
         self._token = 0
         self._busy = False
+        self._guard: Optional[GestureGuard] = None
+
+    def set_gesture_guard(self, guard: GestureGuard) -> None:
+        """Make a turn write only between gestures (REQ-P1-UI-027)."""
+        self._guard = guard
+
+    def _stop_run(self) -> None:
+        """Cancel: release a pending confirmation and a job waiting to write."""
+        self._cancel.set()
+        self._confirm_event.set()
+        if self._guard is not None:
+            self._guard.wake_jobs()
 
     # -- queries ----------------------------------------------------------
 
@@ -261,8 +303,7 @@ class Assistant_Controller(QObject):
         if self._signals is None:
             return self._token
         # Supersede any in-flight run: cancel it and release any pending confirm wait.
-        self._cancel.set()
-        self._confirm_event.set()
+        self._stop_run()
         self._pool.clear()
         self._token += 1
         self._cancel = threading.Event()
@@ -271,6 +312,7 @@ class Assistant_Controller(QObject):
         confirm_event = self._confirm_event
         token = self._token
         signals = self._signals
+        guard = self._guard
 
         def confirm(request: ConfirmationRequest) -> bool:
             """Marshal one destructive confirmation to the GUI thread (deny-default)."""
@@ -286,38 +328,51 @@ class Assistant_Controller(QObject):
             _cancel: threading.Event,
             _confirm: Callable[[ConfirmationRequest], bool],
         ) -> TurnOutcome:
-            try:
-                result = run_turn(
-                    document, conversation, backend, confirm=_confirm, tools=tools
-                )
-            except AssistantError as exc:
-                # Mid-turn failure. Per the frozen logic contract (ADR-0041 §1),
-                # run_turn does NOT auto-revert: any command already applied this
-                # turn is still ON the live document and exposed via
-                # exc.applied_commands. The turn failed atomically, so nothing may
-                # persist — revert the partial commands in reverse
-                # (apply ∘ undo = identity) to leave the live document BYTE-IDENTICAL,
-                # then surface the error. We do NOT record these as an undo step and
-                # NOT re-apply them: the GUI thread must never receive a partial
-                # AssistantCommand on error. Raise the underlying cause when present
-                # (e.g. the LLMError) so the dock shows the meaningful message.
-                for command in reversed(exc.applied_commands):
+            with ExitStack() as held:
+                entered: list[bool] = []
+
+                def before_write() -> None:
+                    if guard is None or entered:
+                        return
+                    if not held.enter_context(guard.job_writes(cancel)):
+                        raise JobCancelled
+                    entered.append(True)
+
+                subject = _Gated_Backend(backend, before_write)
+                try:
+                    result = run_turn(
+                        document, conversation, subject, confirm=_confirm, tools=tools
+                    )
+                except AssistantError as exc:
+                    # Mid-turn failure. Per the frozen logic contract (ADR-0041 §1),
+                    # run_turn does NOT auto-revert: any command already applied
+                    # this turn is still ON the live document and exposed via
+                    # exc.applied_commands. The turn failed atomically, so nothing
+                    # may persist — revert the partial commands in reverse
+                    # (apply ∘ undo = identity) to leave the live document
+                    # BYTE-IDENTICAL, then surface the error. We do NOT record these
+                    # as an undo step and NOT re-apply them: the GUI thread must
+                    # never receive a partial AssistantCommand on error. Raise the
+                    # underlying cause when present (e.g. the LLMError) so the dock
+                    # shows the meaningful message.
+                    for command in reversed(exc.applied_commands):
+                        command.undo()
+                    # ``from <the raised error's own cause>`` hides the
+                    # AssistantError context but keeps the chain: ``from None``
+                    # would erase the wrapped operating-system or network failure
+                    # that sorts the failure sentence.
+                    failure = exc.__cause__ if exc.__cause__ is not None else exc
+                    raise failure from failure.__cause__
+                # Success: leave the live document restored; the GUI thread
+                # re-applies the turn's commands as one undoable AssistantCommand
+                # (mirrors make_dispatch_job).
+                for command in reversed(result.commands):
                     command.undo()
-                # ``from <the raised error's own cause>`` hides the AssistantError
-                # context but keeps the chain: ``from None`` would erase the wrapped
-                # operating-system or network failure that sorts the failure sentence.
-                failure = exc.__cause__ if exc.__cause__ is not None else exc
-                raise failure from failure.__cause__
-            # Success: leave the live document restored; the GUI thread re-applies the
-            # turn's commands as one undoable AssistantCommand (mirrors
-            # make_dispatch_job).
-            for command in reversed(result.commands):
-                command.undo()
-            return TurnOutcome(
-                conversation=result.conversation,
-                reply=result.reply,
-                commands=tuple(result.commands),
-            )
+                return TurnOutcome(
+                    conversation=result.conversation,
+                    reply=result.reply,
+                    commands=tuple(result.commands),
+                )
 
         worker = Assistant_Worker(token, job, confirm, cancel, signals)
         self._set_busy(True)
@@ -340,8 +395,7 @@ class Assistant_Controller(QObject):
 
     def cancel(self) -> None:
         """Cooperatively cancel the current run (also releases a pending confirm)."""
-        self._cancel.set()
-        self._confirm_event.set()
+        self._stop_run()
         self._pool.clear()
 
     # -- teardown ---------------------------------------------------------
@@ -361,8 +415,7 @@ class Assistant_Controller(QObject):
         teardown fixture.
         """
         self._token += 1
-        self._cancel.set()
-        self._confirm_event.set()
+        self._stop_run()
         self._pool.clear()
         self._pool.waitForDone(_ASSISTANT_SHUTDOWN_WAIT_MS)
         signals = self._signals

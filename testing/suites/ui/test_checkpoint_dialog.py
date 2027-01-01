@@ -10,8 +10,9 @@ what the widgets show. The tests run under the light and the dark theme; the
 ones that take a full-size drawing run once. The only files written are under
 ``tmp_path``.
 
-The last sections cover lifted pixels at a conversion or a jump (the command
-runs while the button that lifted them is still held), the checkpoints of the
+The last sections cover lifted pixels at a conversion or a jump (with no button
+held the command puts them down first; with the button that lifted them still
+held it does nothing), the checkpoints of the
 branch on screen (the branches are made, switched and merged with the branching
 panel's buttons), the undo text of a jump, and the commands during an automation
 run and during a timelapse playback (``REQ-P9-UI-016``, a real playback through
@@ -43,7 +44,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pytest
 from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt, QTranslator
-from PySide6.QtGui import QImage, QPainter, QUndoCommand
+from PySide6.QtGui import QGuiApplication, QImage, QPainter, QUndoCommand
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -1918,17 +1920,33 @@ _PATTERN = {(2, 2), (3, 3), (4, 4)}
 _MOVED_PATTERN = {(6, 4), (7, 5), (8, 6)}
 
 
+#: A pixel of another colour that the moved pattern covers.
+_BLOCKER_AT = (7, 5)
+_BLOCKER = (0, 200, 0, 255)
+
+
+class _Questions(list):
+    """One entry per question about covered pixels; refused unless ``accept``."""
+
+    accept = False
+
+
 @pytest.fixture
-def overwrite_questions(monkeypatch) -> List[bool]:
-    """Refuse, and count, any question about covered pixels."""
-    asked: List[bool] = []
+def overwrite_questions(monkeypatch):
+    """Answer, and count, any question about covered pixels."""
+    asked = _Questions()
 
     def _exec(dialog: QDialog) -> int:
         asked.append(True)
+        if asked.accept:
+            return QDialog.DialogCode.Accepted
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(Overwrite_Confirm_Dialog, "exec", _exec)
-    return asked
+    yield asked
+    # A test that fails with the button held must not leave it held.
+    if QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+        QTest.mouseRelease(QWidget(), Qt.MouseButton.LeftButton)
 
 
 def _draw_pattern(win: Main_Window) -> None:
@@ -1975,19 +1993,60 @@ def _lifted_and_index(record: _DocTab) -> Tuple[bool, int]:
     return record.view.floating_controller().is_active(), record.stack.index()
 
 
+def _draw_pattern_and_blocker(win: Main_Window) -> None:
+    _draw_pattern(win)
+    _record(win).scene.active_layer().buffer.set_pixel(*_BLOCKER_AT, _BLOCKER)
+
+
+def _lift_and_refuse(win: Main_Window, asked: _Questions) -> None:
+    """Lifted pixels and no button held: released over other pixels and refused.
+
+    Every later question is confirmed.
+    """
+    _lift(win)
+    _release(win)
+    assert asked == [True], "the release over other pixels did not ask"
+    assert _record(win).view.floating_controller().is_active()
+    asked.clear()
+    asked.accept = True
+
+
+def _dialogs_opened_by(action, monkeypatch) -> List[str]:
+    """Trigger ``action`` and name every dialog it opens, run modally or shown."""
+    opened: List[str] = []
+
+    def _exec(dialog: QDialog) -> int:
+        opened.append(type(dialog).__name__)
+        return QDialog.DialogCode.Rejected
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QDialog, "exec", _exec)
+        action.trigger()
+    for widget in QApplication.topLevelWidgets():
+        if isinstance(widget, QDialog) and widget.isVisible():
+            opened.append(type(widget).__name__)
+            widget.close()
+    return opened
+
+
 def test_req_p6_logic_035_lifted_pixels_are_put_down_before_the_checkpoint(
     win, qtbot, paint, monkeypatch, overwrite_questions
 ):
-    """REQ-P6-LOGIC-035: the move, then the conversion; the jump keeps the move."""
+    """REQ-P6-LOGIC-035 (SC-L035-14), REQ-P1-UI-027.
+
+    No button held: the move, then the conversion, and the jump keeps the move.
+    Button held: the conversion does nothing, and the release puts the pixels
+    down.
+    """
     record = _new(win)
-    _draw_pattern(win)
+    _draw_pattern_and_blocker(win)
     drawn = _saved(record)
-    _lift(win)
+    _lift_and_refuse(win, overwrite_questions)
     index = record.stack.index()
 
     _convert(win)
 
-    assert overwrite_questions == [], "asked over an empty destination"
+    assert overwrite_questions == [True], "the question was not asked again"
     assert _lifted_and_index(record) == (
         False,
         index + 2,
@@ -1995,8 +2054,6 @@ def test_req_p6_logic_035_lifted_pixels_are_put_down_before_the_checkpoint(
     assert record.stack.text(index + 1) == "Convert to Indexed"
     assert record.stack.text(index) != "Convert to Indexed"
     assert _occupied(record) == _MOVED_PATTERN
-    _release(win)
-    assert record.stack.index() == index + 2, "the release added a step"
     win._undo_action.trigger()
     moved = _saved(record)
     assert record.document.mode is ColorMode.RGBA
@@ -2012,16 +2069,44 @@ def test_req_p6_logic_035_lifted_pixels_are_put_down_before_the_checkpoint(
     assert _saved(record) == moved, "the checkpoint does not hold the moved pixels"
     assert _occupied(record) == _MOVED_PATTERN
 
+    # The button held.
+    held = _new(win)
+    _draw_pattern(win)
+    drawn = _saved(held)
+    _lift(win)
+    index = held.stack.index()
+    overwrite_questions.clear()
+
+    win._to_indexed_action.trigger()
+
+    assert (held.document.mode, *_lifted_and_index(held)) == (
+        ColorMode.RGBA,
+        True,
+        index,
+    ), "(mode, still lifted, undo index): the conversion ran with the button held"
+    _release(win)
+    assert _lifted_and_index(held) == (False, index + 1), "not put down as one step"
+    assert _occupied(held) == _MOVED_PATTERN
+    assert overwrite_questions == [], "asked over an empty destination"
+    assert _checkpoints(win, monkeypatch) == [], "a checkpoint was taken"
+    win._undo_action.trigger()
+    assert _saved(held) == drawn
+
 
 def test_req_p6_ui_037_lifted_pixels_are_not_lost_by_a_jump(
     win, boxes, qtbot, monkeypatch, overwrite_questions
 ):
-    """REQ-P6-UI-037: put down as one step before the list opens; then it asks."""
+    """REQ-P6-UI-037 (SC-U037-7), REQ-P1-UI-027.
+
+    No button held: put down as one step before the list opens, then the jump
+    asks. Button held: the command does nothing, and the release puts the pixels
+    down.
+    """
     record = _new(win)
-    _draw_pattern(win)
+    _draw_pattern_and_blocker(win)
     _convert(win)
     converted = _saved(record)
-    _lift(win)
+    _lift_and_refuse(win, overwrite_questions)
     index = record.stack.index()
     at_opening: List[Tuple[Any, ...]] = []
 
@@ -2034,28 +2119,57 @@ def test_req_p6_ui_037_lifted_pixels_are_not_lost_by_a_jump(
 
     _open_dialog(win, monkeypatch, _choose)
 
-    assert overwrite_questions == [], "asked over an empty destination"
+    assert overwrite_questions == [True], "the question was not asked again"
     assert at_opening == [
         (False, index + 1, _MOVED_PATTERN)
     ], "(still lifted, undo index, visible pixels) when the list opened"
     assert len(boxes.shown) == 1, "the jump did not ask"
-    assert _occupied(record) == _PATTERN
-    _release(win)
+    assert _occupied(record) == _PATTERN | {_BLOCKER_AT}
     assert record.stack.index() == index + 2, "not the move and then the jump"
     win._undo_action.trigger()
     assert _occupied(record) == _MOVED_PATTERN
     win._undo_action.trigger()
-    assert _occupied(record) == _PATTERN
+    assert _occupied(record) == _PATTERN | {_BLOCKER_AT}
     assert _saved(record) == converted
+
+    # The button held.
+    held = _new(win)
+    _draw_pattern(win)
+    _convert(win)
+    converted = _saved(held)
+    _lift(win)
+    index = held.stack.index()
+    overwrite_questions.clear()
+    boxes.shown.clear()
+
+    opened = _dialogs_opened_by(_checkpoints_action(win), monkeypatch)
+
+    assert (opened, *_lifted_and_index(held)) == (
+        [],
+        True,
+        index,
+    ), "(dialogs, still lifted, undo index): Checkpoints ran with the button held"
+    _release(win)
+    assert _lifted_and_index(held) == (False, index + 1), "not put down as one step"
+    assert _occupied(held) == _MOVED_PATTERN
+    assert (overwrite_questions, boxes.shown) == ([], [])
+    assert len(_checkpoints(win, monkeypatch)) == 1
+    win._undo_action.trigger()
+    assert _saved(held) == converted
 
 
 @pytest.mark.parametrize("target", ["indexed", "rgba"])
 def test_req_p6_logic_035_lifted_pixels_stay_down_when_no_checkpoint_can_be_made(
     win, boxes, monkeypatch, overwrite_questions, target
 ):
-    """REQ-P6-LOGIC-035: refused; the move is one step, nothing else changes."""
+    """REQ-P6-LOGIC-035, REQ-P1-UI-027.
+
+    No button held: the conversion is refused; the move is one step and nothing
+    else changes. Button held: the conversion does nothing (no refusal box), and
+    the release puts the pixels down.
+    """
     record = _new(win)
-    _draw_pattern(win)
+    _draw_pattern_and_blocker(win)
     _convert(win)
     if target == "indexed":
         win._undo_action.trigger()
@@ -2063,14 +2177,14 @@ def test_req_p6_logic_035_lifted_pixels_stay_down_when_no_checkpoint_can_be_made
     original = _saved(record)
     action = win._to_indexed_action if target == "indexed" else win._to_rgba_action
     title = "Convert to Indexed" if target == "indexed" else "Convert to RGBA"
-    _lift(win)
+    _lift_and_refuse(win, overwrite_questions)
     index = record.stack.index()
 
     with monkeypatch.context() as failing:
         _fail(failing, "snapshot_of", MemoryError("marker-2931"))
         action.trigger()
 
-    assert overwrite_questions == [], "asked over an empty destination"
+    assert overwrite_questions == [True], "the question was not asked again"
     assert _lifted_and_index(record) == (
         False,
         index + 1,
@@ -2078,30 +2192,63 @@ def test_req_p6_logic_035_lifted_pixels_stay_down_when_no_checkpoint_can_be_made
     assert record.document.mode is mode
     assert boxes.shown == [(title, _NO_CHECKPOINT)]
     assert _occupied(record) == _MOVED_PATTERN
-    _release(win)
-    assert record.stack.index() == index + 1, "the release added a step"
     assert len(_checkpoints(win, monkeypatch)) == 1
     win._undo_action.trigger()
     assert _saved(record) == original
+
+    # The button held.
+    held = _new(win)
+    _draw_pattern(win)
+    _convert(win)
+    if target == "indexed":
+        win._undo_action.trigger()
+    mode = held.document.mode
+    original = _saved(held)
+    _lift(win)
+    index = held.stack.index()
+    overwrite_questions.clear()
+    boxes.shown.clear()
+
+    with monkeypatch.context() as failing:
+        _fail(failing, "snapshot_of", MemoryError("marker-2931"))
+        action.trigger()
+
+    assert (boxes.shown, held.document.mode, *_lifted_and_index(held)) == (
+        [],
+        mode,
+        True,
+        index,
+    ), "(boxes, mode, still lifted, undo index): it ran with the button held"
+    _release(win)
+    assert _lifted_and_index(held) == (False, index + 1), "not put down as one step"
+    assert _occupied(held) == _MOVED_PATTERN
+    assert overwrite_questions == [], "asked over an empty destination"
+    assert len(_checkpoints(win, monkeypatch)) == 1
+    win._undo_action.trigger()
+    assert _saved(held) == original
 
 
 def test_req_p6_logic_035_lifted_pixels_stay_down_when_the_palette_refuses(
     win, boxes, monkeypatch, overwrite_questions
 ):
-    """REQ-P6-LOGIC-035, REQ-P3-UI-014: the same at a refusal for transparency."""
+    """REQ-P6-LOGIC-035, REQ-P3-UI-014, REQ-P1-UI-027.
+
+    No button held: the same at a refusal for transparency. Button held: the
+    conversion does nothing, and the release puts the pixels down.
+    """
     record = _new(win)
-    _draw_pattern(win)
+    _draw_pattern_and_blocker(win)
     _convert(win)
     win._undo_action.trigger()
     opaque = [(level, level, level, 255) for level in range(MAX_PALETTE_SIZE)]
     record.document.palette.replace(opaque)
     win._on_palette_edited()
-    _lift(win)
+    _lift_and_refuse(win, overwrite_questions)
     index = record.stack.index()
 
     win._to_indexed_action.trigger()
 
-    assert overwrite_questions == [], "asked over an empty destination"
+    assert overwrite_questions == [True], "the question was not asked again"
     assert _lifted_and_index(record) == (
         False,
         index + 1,
@@ -2109,11 +2256,37 @@ def test_req_p6_logic_035_lifted_pixels_stay_down_when_the_palette_refuses(
     assert record.document.mode is ColorMode.RGBA
     assert [title for title, _body in boxes.shown] == ["Convert to Indexed"]
     assert _occupied(record) == _MOVED_PATTERN
-    _release(win)
-    assert record.stack.index() == index + 1, "the release added a step"
     assert len(_checkpoints(win, monkeypatch)) == 1
     win._undo_action.trigger()
-    assert _occupied(record) == _PATTERN
+    assert _occupied(record) == _PATTERN | {_BLOCKER_AT}
+
+    # The button held.
+    held = _new(win)
+    _draw_pattern(win)
+    _convert(win)
+    win._undo_action.trigger()
+    held.document.palette.replace(opaque)
+    win._on_palette_edited()
+    _lift(win)
+    index = held.stack.index()
+    overwrite_questions.clear()
+    boxes.shown.clear()
+
+    win._to_indexed_action.trigger()
+
+    assert (boxes.shown, *_lifted_and_index(held)) == (
+        [],
+        True,
+        index,
+    ), "(boxes, still lifted, undo index): it ran with the button held"
+    _release(win)
+    assert _lifted_and_index(held) == (False, index + 1), "not put down as one step"
+    assert held.document.mode is ColorMode.RGBA
+    assert _occupied(held) == _MOVED_PATTERN
+    assert overwrite_questions == [], "asked over an empty destination"
+    assert len(_checkpoints(win, monkeypatch)) == 1
+    win._undo_action.trigger()
+    assert _occupied(held) == _PATTERN
 
 
 # --------------------------------------------------------------------------- #

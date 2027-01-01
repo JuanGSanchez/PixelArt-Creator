@@ -57,6 +57,7 @@ from pixelart_creator.logic.realtime_apply import (
     branch,
     merge,
 )
+from pixelart_creator.ui.gesture_guard import GestureGuard
 
 #: The reserved name of the always-present mainline branch.
 _MAINLINE = "mainline"
@@ -308,6 +309,7 @@ class Branching_Panel(QWidget):
         """Build the branch list, the create/switch/merge controls and the readout."""
         super().__init__(parent)
         self._session: Optional[Branching_Session] = None
+        self._guard: Optional[GestureGuard] = None
 
         self._intro = QLabel(self)
         self._intro.setWordWrap(True)
@@ -351,6 +353,14 @@ class Branching_Panel(QWidget):
         session.mergeCompleted.connect(self._on_merge_completed)
         self._refresh()
 
+    def set_gesture_guard(self, guard: GestureGuard) -> None:
+        """Ask ``guard`` before a switch or a merge (REQ-P1-UI-027)."""
+        self._guard = guard
+
+    def _held_off(self) -> bool:
+        # Asked before the session changes, so it and the drawing stay one.
+        return self._guard is not None and self._guard.refuses_command()
+
     # -- actions ----------------------------------------------------------
 
     def _selected_branch(self) -> Optional[str]:
@@ -382,7 +392,7 @@ class Branching_Panel(QWidget):
             )
 
     def _on_switch(self) -> None:
-        if self._session is None:
+        if self._held_off() or self._session is None:
             return
         name = self._selected_branch()
         if name is None:
@@ -399,7 +409,7 @@ class Branching_Panel(QWidget):
             )
 
     def _on_merge(self) -> None:
-        if self._session is None:
+        if self._held_off() or self._session is None:
             return
         name = self._selected_branch()
         if name is None:

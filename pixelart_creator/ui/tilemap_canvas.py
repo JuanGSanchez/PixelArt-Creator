@@ -101,6 +101,7 @@ from pixelart_creator.logic.tilemap import (
 )
 from pixelart_creator.ui.canvas_view import opengl_viewport_requested
 from pixelart_creator.ui.commands import TilemapCommand
+from pixelart_creator.ui.gesture_guard import GestureGuard
 from pixelart_creator.ui.tilemap_chunk_cache import (
     ChunkPixmapCache,
     InflightMap,
@@ -546,6 +547,12 @@ class Tilemap_Canvas(QGraphicsView):
         self._pan_origin = QPoint()
         self._drawing = False
         self._fill_start: Optional[Tuple[int, int]] = None
+        #: The window's gesture guard; one of the canvas's own until
+        #: :meth:`set_gesture_guard`, so a canvas built alone works.
+        self._guard = GestureGuard(self)
+        self._releasing = False
+        #: The last cell of the drag, where a lost release ends it.
+        self._last_cell: Tuple[int, int] = (0, 0)
         #: The persisted Favourites model bound via :meth:`set_favourites_model`
         #: ``None`` until the shell binds one.
         self._favourites: Optional[Favourites] = None
@@ -571,6 +578,8 @@ class Tilemap_Canvas(QGraphicsView):
         self.setCacheMode(QGraphicsView.CacheModeFlag.CacheBackground)
         self._install_viewport()
         self._retranslate()
+        # On the view, not the viewport: keys come here, mouse moves do not.
+        self.installEventFilter(self._guard)
 
     def _install_viewport(self) -> None:
         """Install a raster viewport by default; GL only if opted in (D5).
@@ -598,6 +607,12 @@ class Tilemap_Canvas(QGraphicsView):
             pass
 
     # -- external wiring --------------------------------------------------
+
+    def set_gesture_guard(self, guard: GestureGuard) -> None:
+        """Use the window's gesture guard (REQ-P1-UI-027)."""
+        self.removeEventFilter(self._guard)
+        self._guard = guard
+        self.installEventFilter(guard)
 
     def set_context(
         self,
@@ -689,14 +704,20 @@ class Tilemap_Canvas(QGraphicsView):
 
     def toggle_flip_h(self) -> None:
         """Toggle the active stamp's horizontal-flip flag."""
+        if self._guard.refuses_command():
+            return
         self._flip_h = not self._flip_h
 
     def toggle_flip_v(self) -> None:
         """Toggle the active stamp's vertical-flip flag."""
+        if self._guard.refuses_command():
+            return
         self._flip_v = not self._flip_v
 
     def rotate_cw(self) -> None:
         """Rotate the active stamp 90° clockwise (composes the GID flags)."""
+        if self._guard.refuses_command():
+            return
         self._flip_d, self._flip_h, self._flip_v = _rotate_cw(
             self._flip_d, self._flip_h, self._flip_v
         )
@@ -894,6 +915,8 @@ class Tilemap_Canvas(QGraphicsView):
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Pan (middle/Space+left/Shift+left) or begin a stamp/erase/fill (left)."""
         button = event.button()
+        if button == Qt.MouseButton.LeftButton and self._drawing:
+            self.finish_gesture()  # a new press: the release was lost
         if button == Qt.MouseButton.MiddleButton:
             # Deferred: a middle press is a click or a drag depending on how far
             # it travels before release (REQ-IS-UI-011) — decided in
@@ -915,21 +938,26 @@ class Tilemap_Canvas(QGraphicsView):
             return
         if button == Qt.MouseButton.LeftButton:
             cx, cy = self._cell_at(event)
-            if self._tool is TilemapTool.FILL:
-                self._fill_start = (cx, cy)
+            if self._tilemap_ready() is not None:
+                if not self._guard.begin(self):
+                    event.accept()
+                    return
                 self._drawing = True
-            elif self._tool is TilemapTool.ERASE:
-                self._drawing = True
-                self._apply_erase(cx, cy)
-            else:
-                self._drawing = True
-                self._apply_stamp(cx, cy)
+                self._last_cell = (cx, cy)
+                if self._tool is TilemapTool.FILL:
+                    self._fill_start = (cx, cy)
+                elif self._tool is TilemapTool.ERASE:
+                    self._apply_erase(cx, cy)
+                else:
+                    self._apply_stamp(cx, cy)
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Continue panning, or continue a drag stamp/erase (fill waits release)."""
+        if self._drawing and not event.buttons() & Qt.MouseButton.LeftButton:
+            self.finish_gesture()  # a move with no button: release lost
         if self._middle_pending:
             here = event.position().toPoint()
             travel = (here - self._pan_origin).manhattanLength()
@@ -951,8 +979,10 @@ class Tilemap_Canvas(QGraphicsView):
             vbar.setValue(vbar.value() - delta.y())
             event.accept()
             return
+        if self._drawing:
+            self._last_cell = self._cell_at(event)
         if self._drawing and self._tool is not TilemapTool.FILL:
-            cx, cy = self._cell_at(event)
+            cx, cy = self._last_cell
             if self._tool is TilemapTool.ERASE:
                 self._apply_erase(cx, cy)
             else:
@@ -980,17 +1010,35 @@ class Tilemap_Canvas(QGraphicsView):
             self.viewport().unsetCursor()
             event.accept()
             return
-        if (
-            self._drawing
-            and event.button() == Qt.MouseButton.LeftButton
-            and self._tool is TilemapTool.FILL
-            and self._fill_start is not None
-        ):
-            cx, cy = self._cell_at(event)
-            self._apply_fill(self._fill_start, (cx, cy))
-            self._fill_start = None
-        self._drawing = False
+        # Only the left button ends the gesture.
+        if self._drawing and event.button() == Qt.MouseButton.LeftButton:
+            self._release_drag(self._cell_at(event))
         super().mouseReleaseEvent(event)
+
+    # -- the end of a gesture (REQ-P1-UI-027) -----------------------------
+
+    def finish_gesture(self) -> None:
+        """End the gesture as if released at its last cell.
+
+        Used when the release was lost and before the drawing is left.
+        Does nothing while a release is already being handled.
+        """
+        if self._drawing and not self._releasing:
+            self._release_drag(self._last_cell)
+
+    def _release_drag(self, cell: Tuple[int, int]) -> None:
+        self._releasing = True
+        try:
+            with self._guard.ending():
+                try:
+                    start = self._fill_start
+                    if self._tool is TilemapTool.FILL and start is not None:
+                        self._apply_fill(start, cell)
+                finally:
+                    self._fill_start = None
+                    self._drawing = False
+        finally:
+            self._releasing = False
 
     # -- edit application (one TilemapCommand each) ----------------------
 
@@ -1093,7 +1141,8 @@ class Tilemap_Canvas(QGraphicsView):
             if self._on_changed is not None:
                 self._on_changed()
 
-        stack.push(TilemapCommand(command, _refresh, label))
+        with self._guard.own_step():
+            stack.push(TilemapCommand(command, _refresh, label))
 
     def _warn(self, title: str, message: str) -> None:
         QMessageBox.warning(self, title, message)
