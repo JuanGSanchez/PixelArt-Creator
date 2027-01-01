@@ -1,0 +1,73 @@
+# =============================================================================
+# Mac menu-bar probe (GitHub Actions) -- PixelArt Creator
+# Owned by the GitHub/DevOps role.
+#
+# Asks one question the test suite cannot answer (ADR-0082, "The Mac", part 2;
+# SC-P1-UI-027-28): when a stroke is held and the Mac's OWN menu bar takes
+# Cmd+Z or Cmd+A, does the command stay unrun? ci.yml runs the tests headless
+# (QT_QPA_PLATFORM=offscreen), where there is no menu bar, and a key sent by
+# Qt's test tools never reaches one. This job opens the real window (cocoa)
+# and sends the keys, and the mouse of the stroke, as system events. All of
+# that is in scripts/mac_menu_probe.py.
+#
+# The run ends with one line: PROVED, RULE BROKEN or NOT PROVED. Only RULE
+# BROKEN makes the job red. NOT PROVED (the control did not work, or an event
+# did not arrive) is shown as a warning, so a green job alone does not mean
+# that the rule is proved: read the line.
+#
+# NOT A REQUIRED CHECK. The ruleset of main names none of this job, and ci.yml
+# and its four required check names are not touched by this file. A paths
+# filter is therefore safe here: on a pull request the job runs only when the
+# window code, this file, the probe or the locked environment changed. A run
+# by hand (workflow_dispatch) is offered only once this file is on main.
+#
+# It installs only the project's own runtime dependencies at the versions of
+# constraints.txt; the probe reaches the system's event functions through
+# ctypes and the system's osascript, so it adds no dependency.
+# =============================================================================
+name: mac-menu-probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "pixelart_creator/ui/**"
+      - "scripts/mac_menu_probe.py"
+      - ".github/workflows/mac-menu-probe.yml"
+      - "constraints.txt"
+      - "pyproject.toml"
+      - ".python-version"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-menu-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: cocoa            # the real Mac window and menu bar
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  probe:
+    name: Mac menu-bar probe (not required)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python (pinned via .python-version)
+        uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+          cache: pip
+
+      - name: Install the project at its locked versions
+        run: python -m pip install -c constraints.txt -e .
+
+      - name: Cmd+Z and Cmd+A through the system's menu bar, during a stroke
+        timeout-minutes: 12
+        run: python scripts/mac_menu_probe.py
