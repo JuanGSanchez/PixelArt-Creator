@@ -67,8 +67,6 @@ class GestureSurface(Protocol):
 class GestureGuard(QObject):
     """One per window: whether a gesture is held, and the gate for writing jobs."""
 
-    #: A gesture has ended and its step, if it made one, is in.
-    gestureEnded = Signal()
     #: A press was refused because a job is writing.
     pressRefused = Signal()
     #: A job has to wait to write (emitted on the job's thread, handled queued).
@@ -169,7 +167,6 @@ class GestureGuard(QObject):
             self._gate.notify_all()
         if was_held:
             self._update_release_check()
-            self.gestureEnded.emit()
 
     # -- the gate ---------------------------------------------------------
 
