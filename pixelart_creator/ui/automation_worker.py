@@ -78,7 +78,8 @@ firing twice for the same index).
 from __future__ import annotations
 
 import threading
-from typing import Callable, Optional, Sequence
+from contextlib import contextmanager
+from typing import Callable, Iterator, Optional, Sequence
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 
@@ -88,6 +89,7 @@ from pixelart_creator.logic import scripting
 from pixelart_creator.logic.document import Document
 from pixelart_creator.logic.history import Command
 from pixelart_creator.logic.macro import Macro, Op
+from pixelart_creator.ui.gesture_guard import GestureGuard, JobCancelled
 
 #: A Qt-free automation job: given the cooperative cancel event, do the heavy
 #: engine work off the GUI thread and return an **unapplied** reversible
@@ -150,7 +152,25 @@ class _CountedJob:
         return self._fn(cancel, on_target)
 
 
-def make_dispatch_job(document: Document, ops: Sequence[Op]) -> AutomationJob:
+@contextmanager
+def _writing(guard: Optional[GestureGuard], cancel: threading.Event) -> Iterator[None]:
+    """Hold ``guard``'s gate while the job's changes are in the drawing.
+
+    Waits on the worker's thread while a gesture is held. Raises
+    :class:`JobCancelled` when cancelled, before anything is written.
+    """
+    if guard is None:
+        yield
+        return
+    with guard.job_writes(cancel) as allowed:
+        if not allowed:
+            raise JobCancelled
+        yield
+
+
+def make_dispatch_job(
+    document: Document, ops: Sequence[Op], guard: Optional[GestureGuard] = None
+) -> AutomationJob:
     """Build a Qt-free job that dispatches ``ops`` and leaves ``document`` unchanged.
 
     The heavy work — validating each op against the trusted allow-list registry
@@ -169,18 +189,24 @@ def make_dispatch_job(document: Document, ops: Sequence[Op]) -> AutomationJob:
     ``on_target`` parameter, so :class:`Automation_Worker` can observe true
     intra-run per-op progress instead of only the run-start/run-complete
     boundary.
+
+    With a ``guard``, the job writes and takes back only while no gesture is
+    held (REQ-P1-UI-027).
     """
     op_list = list(ops)
 
-    def job(_cancel: threading.Event, on_target: Optional[_OnTarget] = None) -> Command:
-        command = scripting.dispatch(document, op_list, on_target=on_target)
-        command.undo()
+    def job(cancel: threading.Event, on_target: Optional[_OnTarget] = None) -> Command:
+        with _writing(guard, cancel):
+            command = scripting.dispatch(document, op_list, on_target=on_target)
+            command.undo()
         return command
 
     return _CountedJob(job, len(op_list))
 
 
-def make_replay_job(document: Document, macro: Macro) -> AutomationJob:
+def make_replay_job(
+    document: Document, macro: Macro, guard: Optional[GestureGuard] = None
+) -> AutomationJob:
     """Build a Qt-free job that replays ``macro`` and leaves ``document`` unchanged.
 
     Mirrors :func:`make_dispatch_job` for the macro path: replay runs through the
@@ -191,11 +217,13 @@ def make_replay_job(document: Document, macro: Macro) -> AutomationJob:
     ``on_target(index, total)`` (D-06 follow-up, optional) is threaded straight
     through to :func:`pixelart_creator.logic.macro.replay`'s own ``on_target``
     parameter, which itself passes it on unchanged to the injected dispatcher.
+    ``guard`` is as for :func:`make_dispatch_job`.
     """
 
-    def job(_cancel: threading.Event, on_target: Optional[_OnTarget] = None) -> Command:
-        command = macro_engine.replay(document, macro, on_target=on_target)
-        command.undo()
+    def job(cancel: threading.Event, on_target: Optional[_OnTarget] = None) -> Command:
+        with _writing(guard, cancel):
+            command = macro_engine.replay(document, macro, on_target=on_target)
+            command.undo()
         return command
 
     return _CountedJob(job, len(macro.ops))
@@ -302,6 +330,8 @@ class Automation_Worker(QRunnable):
                 return
             self._signals.progress.emit(self._token, total, total, STAGE_COMPLETE)
             self._signals.finished.emit(self._token, result)
+        except JobCancelled:
+            return  # cancelled while it waited: nothing was written.
         except Exception as exc:  # noqa: BLE001 - deliberate UI backstop
             # Any engine error (ScriptError / MacroError / ProcgenError /
             # BatchError / PluginError / value error) surfaces as a user-facing
@@ -353,6 +383,17 @@ class Automation_Controller(QObject):
         self._cancel = threading.Event()
         self._token = 0
         self._busy = False
+        self._guard: Optional[GestureGuard] = None
+
+    def set_gesture_guard(self, guard: GestureGuard) -> None:
+        """Wake ``guard``'s waiting jobs whenever a run is cancelled."""
+        self._guard = guard
+
+    def _stop_run(self) -> None:
+        """Set the cancel event and wake a job that waits to write."""
+        self._cancel.set()
+        if self._guard is not None:
+            self._guard.wake_jobs()
 
     # -- queries ----------------------------------------------------------
 
@@ -374,7 +415,7 @@ class Automation_Controller(QObject):
             return self._token
         # Supersede any in-flight run: signal it to stop; its queued emissions
         # carry the old token and are dropped by the token filter below.
-        self._cancel.set()
+        self._stop_run()
         self._pool.clear()
         self._token += 1
         self._cancel = threading.Event()
@@ -386,7 +427,7 @@ class Automation_Controller(QObject):
 
     def cancel(self) -> None:
         """Cooperatively cancel the current run (checked by the job / on result)."""
-        self._cancel.set()
+        self._stop_run()
         self._pool.clear()
 
     # -- teardown ---------------------------------------------------------
@@ -407,7 +448,7 @@ class Automation_Controller(QObject):
         fixture.
         """
         self._token += 1
-        self._cancel.set()
+        self._stop_run()
         self._pool.clear()
         self._pool.waitForDone(_AUTOMATION_SHUTDOWN_WAIT_MS)
         signals = self._signals

@@ -49,6 +49,7 @@ from PySide6.QtGui import QUndoStack
 
 from pixelart_creator.logic.edit_trace import EditTarget
 from pixelart_creator.logic.history import PixelEdit
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import PixelBuffer
 from pixelart_creator.logic.project_prefs import PrefKey
 from pixelart_creator.logic.project_prefs import register as register_pref_key
@@ -107,8 +108,9 @@ class FloatingMoveController:
     """Owns one active floating move/copy for a single view's canvas.
 
     Stateless between gestures: :meth:`begin` captures everything a later
-    :meth:`commit`/:meth:`cancel` needs (buffer, scene, undo stack, origin mask),
-    so Enter/Escape/tool-switch can finish a float without the originating
+    :meth:`commit`/:meth:`cancel` needs (buffer and its palette, scene, undo
+    stack, origin mask), so Enter/Escape/tool-switch can finish a float without
+    the originating
     :class:`~pixelart_creator.ui.tools.base.ToolContext`.
     """
 
@@ -117,6 +119,7 @@ class FloatingMoveController:
         self._floating: Optional[FloatingSelection] = None
         self._scene: Optional["CanvasScene"] = None
         self._buffer: Optional[PixelBuffer] = None
+        self._palette: Optional[Palette] = None
         self._undo_stack: Optional[QUndoStack] = None
         self._set_selection: Optional[SetSelection] = None
         self._origin_mask: Optional[SelectionMask] = None
@@ -151,6 +154,8 @@ class FloatingMoveController:
         self._floating = lift_selection(ctx.buffer, selection, FloatMode.MOVE)
         self._scene = ctx.scene
         self._buffer = ctx.buffer
+        # Kept with the buffer: the scene may show another document by the put-down.
+        self._palette = ctx.scene.document_palette
         self._undo_stack = ctx.undo_stack
         self._set_selection = ctx.set_selection
         self._origin_mask = selection
@@ -209,12 +214,13 @@ class FloatingMoveController:
         set_selection = self._set_selection
         origin = self._origin_mask
         buffer = self._buffer
+        palette = self._palette
         target = self._target
         label = self._label
         dx, dy = floating.offset
         self._reset()
         assert buffer is not None and scene is not None and undo_stack is not None
-        command = commit_floating(buffer, floating, target=target)
+        command = commit_floating(buffer, floating, target=target, palette=palette)
         if isinstance(command, PixelEdit) and len(command) == 0:
             # No net pixel change — no spurious undo step (CL-F8).
             scene.end_floating()
@@ -245,7 +251,7 @@ class FloatingMoveController:
         """
         assert self._floating is not None and self._buffer is not None
         assert self._scene is not None
-        if destination_is_empty(self._floating, self._buffer):
+        if destination_is_empty(self._floating, self._buffer, palette=self._palette):
             return True
         # The live Document lives on the scene (CanvasScene._document); no
         # public accessor exists on CanvasScene and that module is outside
@@ -290,6 +296,7 @@ class FloatingMoveController:
         self._floating = None
         self._scene = None
         self._buffer = None
+        self._palette = None
         self._undo_stack = None
         self._set_selection = None
         self._origin_mask = None

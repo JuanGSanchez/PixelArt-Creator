@@ -20,8 +20,13 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 import pixelart_creator.ui.failure_messages as failure_messages
+import pixelart_creator.ui.integrity_notices as integrity_notices
 from pixelart_creator.data.project_io import ProjectIOError
-from pixelart_creator.data.tiled_io import read_tiled_json, write_tiled_json
+from pixelart_creator.data.tiled_io import (
+    TiledLayerLimitError,
+    read_tiled_json,
+    write_tiled_json,
+)
 from pixelart_creator.logic.tilemap import Tilemap
 
 #: Tiled JSON file filter (format identifier, not a translated string).
@@ -47,7 +52,7 @@ def export_tilemap_dialog(parent: QWidget, tilemap: Tilemap) -> Optional[str]:
     except (ProjectIOError, OSError) as exc:
         QMessageBox.warning(
             parent,
-            QCoreApplication.translate("tilemap_io", "Export failed"),
+            QCoreApplication.translate("tilemap_io", "Export Failed"),
             failure_messages.failure_on_own_line(
                 QCoreApplication.translate(
                     "tilemap_io", "Could not export the map: %1"
@@ -67,7 +72,8 @@ def import_tilemap_dialog(parent: QWidget) -> Optional[Tilemap]:
 
     Returns the reconstructed :class:`Tilemap` on success, or ``None`` if
     cancelled or on a reported error. A malformed / unsupported file surfaces a
-    warning box (defensive load, SC-UI-012-1) — never a crash.
+    warning box (defensive load, SC-UI-012-1) — never a crash. For a map with
+    too many tile layers the box names the map's count and the limit.
     """
     path, _selected = QFileDialog.getOpenFileName(
         parent,
@@ -80,17 +86,20 @@ def import_tilemap_dialog(parent: QWidget) -> Optional[Tilemap]:
     try:
         return read_tiled_json(path)
     except (ProjectIOError, OSError) as exc:
+        kind = failure_messages.logged_failure_kind(exc)
+        if isinstance(exc, TiledLayerLimitError):
+            integrity_notices.show_tiled_layer_limit(parent, exc.count, exc.limit)
+            return None
+        reason = failure_messages.failure_text(kind)
         QMessageBox.warning(
             parent,
-            QCoreApplication.translate("tilemap_io", "Import failed"),
+            QCoreApplication.translate("tilemap_io", "Import Failed"),
             failure_messages.failure_on_own_line(
                 QCoreApplication.translate(
                     "tilemap_io", "Could not import the map: %1"
                 ),
                 "%1",
-                failure_messages.failure_text(
-                    failure_messages.logged_failure_kind(exc)
-                ),
+                reason,
             ),
         )
         return None

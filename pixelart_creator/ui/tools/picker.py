@@ -17,6 +17,7 @@ class PickerTool(Tool):
     """
 
     tool_id = "picker"
+    drags = False
 
     def on_press(self, x: int, y: int, ctx: ToolContext) -> None:
         """Read the pixel at (x, y) and set it as the active colour; mutate nothing."""

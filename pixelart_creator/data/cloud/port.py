@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from pixelart_creator.data.project_io import ProjectIOError, deserialize, serialize
 from pixelart_creator.logic.constants import MAX_CLOUD_PROJECT_BYTES
@@ -113,13 +113,24 @@ def serialize_project(document: "Document") -> bytes:
     return json.dumps(payload).encode("utf-8")
 
 
-def deserialize_project(blob: bytes) -> "Document":
+def deserialize_project(
+    blob: bytes, *, removed_group_masks: Optional[List[str]] = None
+) -> "Document":
     """Reconstruct a ``Document`` from untrusted cloud ``.pixproj`` bytes (defensive).
 
     The untrusted-input defence (REQ-P10-DATA-006, Article VII): the blob is
     size-capped against ``MAX_CLOUD_PROJECT_BYTES`` **before** any decode, then
     UTF-8/JSON decoded and validated through the shipped PIO-1 defensive path
     (``project_io.deserialize``). Content is **never** ``eval``/``exec``'d.
+
+    A group whose mask is not the canvas size is loaded without it, whether or not
+    ``removed_group_masks`` is given; the list is the caller's only way to know.
+
+    Args:
+        blob: The untrusted ``.pixproj`` bytes.
+        removed_group_masks: If given, the names of the groups whose mask was
+            removed are appended to it, each once, in layer-panel order. Nothing
+            is appended when the content is refused.
 
     Raises:
         CloudDataError: If ``blob`` is not bytes, exceeds ``MAX_CLOUD_PROJECT_BYTES``,
@@ -145,7 +156,7 @@ def deserialize_project(blob: bytes) -> "Document":
         ) from exc
     if not isinstance(payload, dict):
         raise CloudDataError("cloud project blob must decode to a JSON object")
-    return deserialize(payload)
+    return deserialize(payload, removed_group_masks=removed_group_masks)
 
 
 class CloudPort(ABC):

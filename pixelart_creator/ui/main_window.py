@@ -14,10 +14,23 @@ tool → ``logic/drawing`` → :class:`PaintCommand` (Article I).
 
 from __future__ import annotations
 
+import os
+import sys
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Final, List, Optional, Sequence, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Final,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    cast,
+)
 
 import numpy as np
 import shiboken6
@@ -25,6 +38,7 @@ from PySide6.QtCore import (
     QEvent,
     QObject,
     QRectF,
+    QSignalBlocker,
     QStandardPaths,
     Qt,
     QTimer,
@@ -76,6 +90,7 @@ import pixelart_creator.logic.font_chain as font_chain
 import pixelart_creator.logic.language_names as language_names
 import pixelart_creator.ui.failure_messages as failure_messages
 import pixelart_creator.ui.i18n as i18n
+import pixelart_creator.ui.integrity_notices as integrity_notices
 from pixelart_creator.data.asset_cas import default_content_store
 from pixelart_creator.data.asset_decision_journal import (
     JOURNAL_FILENAME,
@@ -102,6 +117,7 @@ from pixelart_creator.data.project_io import (
     FILE_SUFFIX,
     ProjectIOError,
     load_project_bundle,
+    project_file_path,
     save_project,
 )
 from pixelart_creator.logic import about_info, history, transform
@@ -116,7 +132,7 @@ from pixelart_creator.logic.assistant import ChatBackend
 from pixelart_creator.logic.autosave import should_autosave
 from pixelart_creator.logic.blend import composite_stack
 from pixelart_creator.logic.branch_diff import SupervisionResult, supervise
-from pixelart_creator.logic.color import BLACK, RGBA, TRANSPARENT, to_hex
+from pixelart_creator.logic.color import BLACK, RGBA, to_hex
 from pixelart_creator.logic.constants import (
     AUTOSAVE_INTERVAL_MS,
     CANVAS_PANE_WIDTH_RATIO,
@@ -124,7 +140,13 @@ from pixelart_creator.logic.constants import (
     DEFAULT_CANVAS_WIDTH,
     UI_NOTICE_DURATION_MS,
 )
-from pixelart_creator.logic.document import Document, DocumentError, Layer, iter_layers
+from pixelart_creator.logic.document import (
+    Document,
+    DocumentError,
+    Layer,
+    LayerNode,
+    iter_layers,
+)
 from pixelart_creator.logic.edit_trace import EditTarget
 from pixelart_creator.logic.grids import (
     IsoGridConfig,
@@ -136,17 +158,20 @@ from pixelart_creator.logic.macro import Macro, Op
 from pixelart_creator.logic.palette import Palette, PaletteError
 from pixelart_creator.logic.palette_ops import (
     IndexedModeError,
+    TransparencyError,
+    TransparencyRefusal,
     make_cycle_command,
     make_swap_command,
 )
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelBufferError
 from pixelart_creator.logic.quantize import QuantizeError, make_constraint_command
-from pixelart_creator.logic.realtime_apply import RealtimeError
+from pixelart_creator.logic.realtime_apply import DirtyRegion, RealtimeError
+from pixelart_creator.logic.removed_pixels import display_colors, removed_value
 from pixelart_creator.logic.rotsprite import make_rotsprite_command, rotsprite
 from pixelart_creator.logic.selection import (
     SelectionError,
     SelectionMask,
-    apply_masked,
+    clear_selection,
     extract_masked,
     rect_mask,
 )
@@ -198,6 +223,13 @@ from pixelart_creator.ui.branching_panel import Branching_Panel, Branching_Sessi
 from pixelart_creator.ui.canvas_scene import CanvasScene
 from pixelart_creator.ui.canvas_size_dialog import Canvas_Size_Dialog
 from pixelart_creator.ui.canvas_view import Canvas_View
+from pixelart_creator.ui.checkpoint_dialog import Checkpoint_Dialog
+from pixelart_creator.ui.checkpoint_session import (
+    LABEL_TO_INDEXED,
+    LABEL_TO_RGBA,
+    Checkpoint_Session,
+    ConfirmCallback,
+)
 from pixelart_creator.ui.cloud_actions import (
     Cloud_Session,
     make_autosave_job,
@@ -231,6 +263,7 @@ from pixelart_creator.ui.export_actions import (
 from pixelart_creator.ui.export_worker import Export_Controller
 from pixelart_creator.ui.extract_palette_dialog import Extract_Palette_Dialog
 from pixelart_creator.ui.frame_tags_panel import Frame_Tags_Panel
+from pixelart_creator.ui.gesture_guard import GestureGuard, GuardedUndoStack
 from pixelart_creator.ui.guides_rulers_overlay import Guides_Rulers_Overlay
 from pixelart_creator.ui.i18n import LanguageManager
 from pixelart_creator.ui.image_import import decode_image
@@ -428,6 +461,51 @@ _LAYOUT_SETTLE_MAX_ITERATIONS = 10
 _DEFAULT_LAUNCH_SIZE_RATIO = 0.80
 
 
+def _file_is_gone(path: str) -> bool:
+    """Whether the system answers that there is no file at ``path``.
+
+    Any other error, such as "access denied", does not establish that the file
+    is gone.
+    """
+    try:
+        os.stat(path)
+    except FileNotFoundError, NotADirectoryError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _is_another_file(target: Path, named: str) -> bool:
+    """Whether ``target`` exists and is not the file called ``named``.
+
+    Asked of the file system, so that two spellings of one file are one file.
+    """
+    if not os.path.exists(target):
+        return False
+    try:
+        return not os.path.samefile(target, named)
+    except OSError:
+        return True
+
+
+def _open_suffix_patterns() -> str:
+    """Return what replaces ``%1`` in File > Open's project filter.
+
+    Windows and macOS list a project file whatever the letter case of its
+    extension, so they get the extension alone. Elsewhere a dialog may respect
+    letter case: a second pattern allows both cases of every letter. The plain
+    pattern stays first, so a dialog that does not read brackets still lists
+    what it did.
+    """
+    if sys.platform in ("win32", "darwin"):
+        return FILE_SUFFIX
+    any_case = "".join(
+        f"[{char}{char.upper()}]" if char.isalpha() else char for char in FILE_SUFFIX
+    )
+    return f"{FILE_SUFFIX} *{any_case}"
+
+
 @dataclass
 class _DocTab:
     """Per-tab editing context bound to one open document."""
@@ -490,6 +568,59 @@ class _DocTab:
     # prompt's ``on_decided`` callback, and forwarded to ``save_project`` on
     # save so it becomes part of the file the next open reads back.
     decided_edits: AssetEditDecisions = field(default_factory=AssetEditDecisions)
+    # Marks of the line on screen and of the line the branching session calls
+    # "mainline". A mark stands for a line whatever its name, and keeps no
+    # project in memory.
+    line: object = field(default_factory=object)
+    main_line: object = field(default_factory=object)
+    # The file's count of completed saves when this tab opened the project from
+    # it or last saved to it.
+    saves_seen: int = 0
+
+
+@dataclass
+class _SavedFile:
+    """What the window knows of one project file that a tab opened or saved."""
+
+    # Every spelling under which the file was asked for.
+    spellings: Set[str]
+    # Mark of the line the file holds.
+    line: object = field(default_factory=object)
+    # Saves completed to the file, by any tab of the window.
+    saves: int = 0
+
+
+def _held_entry(listing: QListWidget) -> Tuple[int, int, Optional[RGBA]]:
+    """Return a swatch list's current row and its picked row and colour.
+
+    The picked row is -1, and its colour ``None``, when nothing is picked.
+    """
+    picked = listing.selectedItems()
+    if not picked:
+        return listing.currentRow(), -1, None
+    colour = picked[0].data(Qt.ItemDataRole.UserRole)
+    return listing.currentRow(), listing.row(picked[0]), colour
+
+
+def _restore_entry(
+    listing: QListWidget, current: int, row: int, colour: Optional[RGBA]
+) -> None:
+    """Put back what :func:`_held_entry` read, on a refilled swatch list.
+
+    The picked colour keeps its row where the row still holds it, else moves to
+    the first row that does. A colour the list no longer has leaves nothing
+    picked.
+    """
+    colours = [
+        listing.item(index).data(Qt.ItemDataRole.UserRole)
+        for index in range(listing.count())
+    ]
+    if colour in colours:
+        keeps_row = 0 <= row < len(colours) and colours[row] == colour
+        listing.setCurrentRow(row if keeps_row else colours.index(colour))
+        return
+    listing.setCurrentRow(current if current < len(colours) else -1)
+    listing.clearSelection()
 
 
 class Palette_Panel(QWidget):
@@ -623,7 +754,19 @@ class Main_Window(QMainWindow):
         self._shortcut_focus_guard = Shortcut_Focus_Guard(app)
         app.installEventFilter(self._shortcut_focus_guard)
         self._language_manager = LanguageManager(app, parent=self)
+        #: No command runs while a gesture is held (REQ-P1-UI-027): one
+        #: guard for every tab's canvas and stack and the tilemap canvas.
+        self._guard = GestureGuard(self)
+        self._guard.pressRefused.connect(self._notify_press_refused)
         self._undo_group = QUndoGroup(self)
+        #: The palette the panels show, and its colours when they were filled.
+        self._shown_palette: Optional[Palette] = None
+        self._shown_colors: List[RGBA] = []
+        # One connection for every tab: the group forwards the active stack's
+        # steps, so a closed tab leaves nothing behind.
+        self._undo_group.indexChanged.connect(self._follow_palette_step)
+        #: Each tab's mode-transition checkpoints; never saved to a file.
+        self._checkpoint_session = Checkpoint_Session()
         self._tabs_data: List[_DocTab] = []
         self._active_color: RGBA = BLACK
         self._active_index: int = 0
@@ -865,6 +1008,7 @@ class Main_Window(QMainWindow):
         self._tilemap_layer_dock = self._add_workflow_dock(self._tilemap_layer_panel)
 
         self._tilemap_canvas = Tilemap_Canvas(parent=self)
+        self._tilemap_canvas.set_gesture_guard(self._guard)
         self._tilemap_canvas.autotileChanged.connect(
             self._tilemap_layer_panel.set_autotile_checked
         )
@@ -934,6 +1078,9 @@ class Main_Window(QMainWindow):
         # own projectBundleImported signal carries only (document, catalog),
         # never the path the caller supplied it.
         self._pending_bundle_import_dir: Optional[Path] = None
+        #: The list the bundle import in progress fills with the groups whose
+        #: mask it left out; read only when that import succeeds.
+        self._pending_bundle_removed_masks: List[str] = []
         self._batch_export_panel = Batch_Export_Panel(self)
         self._batch_export_panel.set_context(
             self._export_controller, self.active_document
@@ -953,6 +1100,7 @@ class Main_Window(QMainWindow):
         # No eval/exec is ever performed in ui/ — the panels emit inert DSL
         # ops that the trusted logic dispatcher validates against its allow-list.
         self._automation_controller = Automation_Controller(self)
+        self._automation_controller.set_gesture_guard(self._guard)
         self._automation_controller.resultReady.connect(self._on_automation_result)
         self._automation_controller.failed.connect(self._on_automation_failed)
         self._automation_controller.busyChanged.connect(self._on_automation_busy)
@@ -961,6 +1109,9 @@ class Main_Window(QMainWindow):
         #: is not itself re-recorded).
         self._pending_automation_ops: Optional[List[Op]] = None
         self._pending_automation_label = ""
+        #: The drawing the run or replay in flight was started on; ``None``
+        #: when no run was noted (REQ-P1-UI-027).
+        self._automation_document: Optional[Document] = None
         #: True while an in-session timelapse playback holds the active tab's
         #: canvas + the shared undo/redo actions read-only (REQ-P9-UI-016);
         #: see ``_on_timelapse_playback_lock_changed``.
@@ -996,6 +1147,7 @@ class Main_Window(QMainWindow):
         # shutdown_prewarm so no worker / carrier survives GC (the xdist-segfault
         # guard). No eval/exec: model output is data mapped onto the trusted dispatch.
         self._assistant_controller = Assistant_Controller(self)
+        self._assistant_controller.set_gesture_guard(self._guard)
         self._assistant_dock_widget = Assistant_Dock(
             self._assistant_controller,
             self.active_document,
@@ -1062,6 +1214,9 @@ class Main_Window(QMainWindow):
         #: D-13: the version id of a restore/recover in flight, consumed once the
         #: reconstructed document lands in its new tab (see ``_on_cloud_succeeded``).
         self._pending_restore_version_id: Optional[str] = None
+        #: The list the restore/recover job in flight fills with the groups whose
+        #: mask it left out; a new one per operation, read only on its success.
+        self._pending_cloud_removed_masks: List[str] = []
         # Autosave timer (UI-003 support): every AUTOSAVE_INTERVAL_MS it asks the
         # PURE logic.autosave.should_autosave policy (elapsed as an INPUT, no clock
         # read here) whether to write the working document to the port's recovery
@@ -1129,11 +1284,16 @@ class Main_Window(QMainWindow):
         # Branching is session state and pushes NO QUndoCommand (PL10-D13). The merged /
         # switched/merged Document is loaded into the active tab by the slot below.
         self._branching_session = Branching_Session(parent=self)
+        # What each project file holds, kept for the file and not for a tab.
+        self._saved_files: List[_SavedFile] = []
+        # Feature branch name -> mark of its line, in the session held now.
+        self._branch_lines: Dict[str, object] = {}
         self._branching_session.documentSwitched.connect(
             self._on_branch_document_switched
         )
         self._branching_panel = Branching_Panel(self)
         self._branching_panel.set_session(self._branching_session)
+        self._branching_panel.set_gesture_guard(self._guard)
         self._branching_dock = self._add_workflow_dock(self._branching_panel)
         # REQ-P10-UI-014/-025/-026: the open-diff affordance names a branch;
         # this window supplies the active tab's live Document to `supervise` (only
@@ -1272,6 +1432,8 @@ class Main_Window(QMainWindow):
 
         self.new_document()
         self._retranslate()
+        # After the last action is made.
+        self._guard.watch_window(self)
 
         # Offer autosave recovery once the event loop is running (UI-003). Deferred
         # via a zero-timer so it never blocks construction (a modal dialog in
@@ -1322,15 +1484,29 @@ class Main_Window(QMainWindow):
         # _apply_tool_icons, called once more below and again from set_theme.
         self._apply_tool_icons()
 
-        self._undo_action = self._undo_group.createUndoAction(self, self.tr("&Undo"))
+        # The window's own actions, so that each asks the gesture guard: the
+        # group's own would undo inside Qt, past every check.
+        self._undo_action = QAction(self.tr("&Undo"), self)
         self._undo_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_Z)
-        self._redo_action = self._undo_group.createRedoAction(self, self.tr("&Redo"))
+        self._undo_action.triggered.connect(self._on_undo)
+        self._redo_action = QAction(self.tr("&Redo"), self)
         self._redo_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_Y)
-        # Qt fixes the prefix when the action is created (before any catalogue
-        # is installed), so it is re-set from the existing messages after Qt's
-        # own slot runs, on every command-text change and on a language change.
+        self._redo_action.triggered.connect(self._on_redo)
+        for signal in (
+            self._undo_group.canUndoChanged,
+            self._undo_group.canRedoChanged,
+            self._undo_group.activeStackChanged,
+            self._undo_group.indexChanged,
+        ):
+            signal.connect(self._refresh_undo_redo_enabled)
+        self._refresh_undo_redo_enabled()
+        # The text is the translated prefix and the command's own text,
+        # re-set on every command-text change and on a language change.
         self._undo_group.undoTextChanged.connect(self._retranslate_undo_redo)
         self._undo_group.redoTextChanged.connect(self._retranslate_undo_redo)
+        self._checkpoints_action = QAction(self)
+        self._checkpoints_action.setEnabled(False)
+        self._checkpoints_action.triggered.connect(self._show_checkpoints)
 
         self._new_action = QAction(self)
         self._new_action.setShortcut(Qt.Modifier.CTRL | Qt.Key.Key_N)
@@ -1681,6 +1857,7 @@ class Main_Window(QMainWindow):
         self._edit_menu = bar.addMenu("")
         self._edit_menu.addAction(self._undo_action)
         self._edit_menu.addAction(self._redo_action)
+        self._edit_menu.addAction(self._checkpoints_action)
         self._edit_menu.addSeparator()
         # The restore path for suppressed per-project confirmations
         # (REQ-P5-UI-033, ADR-0056) — not the suppressed dialog itself, and not
@@ -2109,6 +2286,10 @@ class Main_Window(QMainWindow):
         # Phase-10 Slice C: rebind the real-time session + branching base to this tab's
         # document, and reflect this tab's live-cursor overlay visibility on the toggle.
         self._realtime_session.set_document(record.document)
+        # The session starts over: it calls the line on screen "mainline" from
+        # here on and drops the other names.
+        record.main_line = record.line
+        self._branch_lines = {}
         self._branching_session.set_base_document(record.document)
         if record.live_cursors is not None:
             record.live_cursors.set_local_member(self._realtime_member_id)
@@ -2159,10 +2340,10 @@ class Main_Window(QMainWindow):
         ``not is_reopened_recording()`` — so the tab this locks genuinely is
         the document the running session was recorded against. Disables
         that tab's canvas view (no drawing, no tool commit) and the shared
-        undo/redo actions (no undo/redo); both are re-enabled once playback
-        stops (``locked`` becomes ``False``), at which point the playback
-        overlay is also hidden so the tab returns to showing the live
-        document.
+        undo/redo actions (no undo/redo), Checkpoints and the two Convert
+        commands; they are available again once playback stops (``locked``
+        becomes ``False``), at which point the playback overlay is also hidden
+        so the tab returns to showing the live document.
         """
         self._playback_locked = locked
         record = self.active_tab()
@@ -2170,8 +2351,9 @@ class Main_Window(QMainWindow):
             record.view.setEnabled(not locked)
             if not locked:
                 record.scene.end_playback_frame()
-        self._undo_action.setEnabled(not locked and self._can_undo())
-        self._redo_action.setEnabled(not locked and self._can_redo())
+        self._refresh_undo_redo_enabled()
+        self._refresh_checkpoints_action()
+        self._refresh_convert_actions()
 
     def _on_timelapse_frames_dropped(self, count: int) -> None:
         """Surface the timelapse dock so its drop notice reaches the user (UI-021).
@@ -2296,12 +2478,22 @@ class Main_Window(QMainWindow):
         ``(reference_set, prefs)`` pair is written back onto the tab, and a
         fresh decision is written straight to the journal by the resolve
         callback before this method returns.
+
+        If the file held a group mask that does not fit the canvas, the project
+        is shown without it, its tab is marked modified with nothing to undo,
+        and one notice names the groups.
         """
-        document, reference_set, decisions = load_project_bundle(path)
+        removed_group_masks: List[str] = []
+        document, reference_set, decisions = load_project_bundle(
+            path, removed_group_masks=removed_group_masks
+        )
         project_key = str(Path(path).resolve())
 
         def _hydrate_from_journal(record: "_DocTab") -> None:
             record.file_path = project_key
+            saved_file = self._saved_file(project_key)
+            record.line = saved_file.line
+            record.saves_seen = saved_file.saves
             record.decided_edits = decisions
             journal_record = self._read_decision_journal_record(project_key)
             if journal_record is not None:
@@ -2383,41 +2575,146 @@ class Main_Window(QMainWindow):
             project_key=project_key,
             after_tab_created=_resolve_library_edits,
         )
+        self._report_removed_group_masks(removed_group_masks)
         return document
 
-    def save_document(self, path: str) -> None:
-        """Save the active document via ``data/project_io`` (020).
+    def _report_removed_group_masks(self, removed_group_masks: List[str]) -> None:
+        """Mark the newest tab modified and name the groups that lost their mask.
 
-        Marks the tab's undo stack **clean** at the saved state so the drag-drop
-        dirty guard (REQ-DDI-UI-004) can trust ``QUndoStack.isClean()`` — a saved,
-        un-edited document no longer prompts on a ``.pixproj`` drop. Forwards the
-        tab's held reference set so a bound set is written
-        back rather than dropped on the next save; a project referencing nothing
-        still writes no ``asset_refs`` key (``data/project_io.py``'s own
-        ``reference_set.entries()`` guard). Also forwards the tab's per-edit
-        decision ledger (``decisions=``) so it becomes part
-        of the saved file, then sets ``record.file_path`` to the saved,
-        suffix-corrected path and **retires** that path's journal record —
-        after the file write has already succeeded, never before. A failed
-        retire is tolerated and does not raise into this method: the durable
-        copy already lives in the file that was just written; the journal row
-        left behind is merely redundant until the next open reads it as a
-        no-op (it matches what the file already carries).
+        Called once the project's tab is shown, however the project was opened.
+        Does nothing for an empty list.
         """
-        record = self.active_tab()
-        if record is not None:
+        if not removed_group_masks:
+            return
+        # A stack with no clean state reports "not clean" with no command on
+        # it: the project differs from what is stored and there is nothing to undo.
+        self._tabs_data[-1].stack.resetClean()
+        integrity_notices.show_group_masks_removed(self, removed_group_masks)
+
+    def save_document(self, path: str, record: Optional[_DocTab] = None) -> bool:
+        """Save a tab's document via ``data/project_io`` (020).
+
+        ``record`` is the tab to save; without it, the active one. The data layer
+        names the file (:func:`project_file_path`) and replaces it whole or not
+        at all. A save that does not complete, for any reason, is reported in one
+        "Save Failed" notice and changes nothing on the tab.
+
+        This is the one place that records a completed save: the written file
+        now holds the line this tab shows, its count of saves goes up by one and
+        the tab takes the new count. A save that does not complete records
+        neither.
+
+        After a completed save the undo stack is marked **clean** so the
+        drag-drop dirty guard (REQ-DDI-UI-004) can trust ``QUndoStack.isClean()``,
+        ``record.file_path`` becomes the saved file and the tab takes that file's
+        name. The tab's held reference set and per-edit decision ledger travel
+        into the file, and that path's journal record is then **retired** —
+        after the file write has succeeded, never before. A failed retire is
+        tolerated: the durable copy is already in the file, and the journal row
+        left behind is a no-op at the next open.
+
+        Returns:
+            ``True`` if the file was written, ``False`` if the save failed or
+            there is no tab to save.
+        """
+        if record is None:
+            record = self.active_tab()
+        if record is None:
+            return False
+        try:
             saved_path = save_project(
                 record.document,
                 path,
                 reference_set=record.reference_set,
                 decisions=record.decided_edits,
             )
-            record.stack.setClean()
-            record.file_path = str(saved_path.resolve())
-            try:
-                drop_record(self._decision_journal_path(), record.file_path)
-            except AssetDecisionJournalError:
-                pass
+        except Exception as exc:  # any reason: the user is told, nothing changes
+            integrity_notices.show_save_failed(self, project_file_path(path).name, exc)
+            return False
+        record.stack.setClean()
+        record.file_path = str(saved_path.resolve())
+        saved_file = self._saved_file(record.file_path)
+        saved_file.line = record.line
+        saved_file.saves += 1
+        record.saves_seen = saved_file.saves
+        for index, tab in enumerate(self._tabs_data):
+            if tab is record:
+                self._tab_widget.setTabText(index, saved_path.name)
+        try:
+            drop_record(self._decision_journal_path(), record.file_path)
+        except AssetDecisionJournalError:
+            pass
+        return True
+
+    def _saved_file(self, path: str) -> _SavedFile:
+        """Return what is known of the file at ``path``, adding it if nothing is.
+
+        Two spellings of one file give one answer, where the system says they
+        are one file. A file that is gone is still found by any spelling it was
+        asked for under. A file not met before holds a line no tab shows.
+        """
+        for known in self._saved_files:
+            if path in known.spellings:
+                return known
+        if os.path.exists(path):
+            for known in self._saved_files:
+                if not all(
+                    _is_another_file(Path(path), other) for other in known.spellings
+                ):
+                    known.spellings.add(path)
+                    return known
+        added = _SavedFile({path})
+        self._saved_files.append(added)
+        return added
+
+    def _save_tab(self, record: _DocTab, *, ask_name: bool) -> bool:
+        """Save ``record`` as Save, Save As and the drop guard all do.
+
+        The file is the one the project has, with no chooser, only if that file
+        holds the line on screen and no other tab has saved to it since this tab
+        opened the project from it or last saved to it. Otherwise, and when
+        ``ask_name`` is set or the project has no file, the chooser gives the
+        name; no "File Saved Again" notice follows a chooser. A file that exists
+        and is neither the one the user named nor the project's own is replaced
+        only after the user says so. ``record`` is the tab the save began with
+        and stays the one saved, whichever tab is active by the time a prompt is
+        answered.
+
+        Returns:
+            ``True`` if the file was written, ``False`` if the user cancelled or
+            the save failed.
+        """
+        own_file = None if ask_name else record.file_path
+        if own_file is not None:
+            saved_file = self._saved_file(own_file)
+            if (
+                saved_file.line is not record.line
+                or saved_file.saves != record.saves_seen
+            ):
+                own_file = None
+        was_gone = False
+        if own_file is None:
+            named, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Save Project"),
+                "",
+                self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
+            )
+            if not named:
+                return False
+        else:
+            named = own_file
+            was_gone = _file_is_gone(own_file)  # before any prompt or write
+        target = project_file_path(named)
+        if _is_another_file(target, named) and not integrity_notices.ask_replace_file(
+            self, target.name
+        ):
+            return False
+        if not self.save_document(str(target), record):
+            return False
+        if was_gone:
+            integrity_notices.show_file_saved_again(self, target.name)
+        return True
 
     def _add_document_tab(
         self,
@@ -2434,9 +2731,10 @@ class Main_Window(QMainWindow):
         scene.prewarmStarted.connect(self._on_prewarm_started)
         scene.prewarmAdvanced.connect(self._on_prewarm_advanced)
         scene.prewarmFinished.connect(self._on_prewarm_finished)
-        stack = QUndoStack(self)
+        stack = GuardedUndoStack(self._guard, self)
         self._undo_group.addStack(stack)
         view = Canvas_View(scene, stack)
+        view.set_gesture_guard(self._guard)
         # (REQ-IS-UI-026): watch this viewport's left-button press/release
         # to suppress the feedback squares for the life of a stroke. Never
         # consumes the event (Main_Window.eventFilter always returns False),
@@ -2726,6 +3024,7 @@ class Main_Window(QMainWindow):
     def _bind_palette_workflows(self, record: "_DocTab") -> None:
         """Point the palette editor / cycling / dither surfaces at ``record``."""
         palette = record.document.palette
+        self._shown_palette, self._shown_colors = palette, palette.colors()
         self._palette_panel.set_palette(palette)
         self._palette_editor.set_active_color(self._active_color)
         self._palette_editor.set_context(palette, record.stack, self._on_palette_edited)
@@ -2793,6 +3092,8 @@ class Main_Window(QMainWindow):
 
     def _on_frame_selected(self, index: int) -> None:
         """Select the active (canvas-displayed) frame on a timeline click (no undo)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -2811,6 +3112,8 @@ class Main_Window(QMainWindow):
         :meth:`_on_frame_advanced`'s playback pattern. Pushes no command
         (frame navigation is view state).
         """
+        if self._guard.refuses_command():
+            return
         self._on_frame_selected(index)
         self._timeline_panel.select_frame(index)
 
@@ -2846,6 +3149,8 @@ class Main_Window(QMainWindow):
 
     def _on_frame_scrubbed(self, index: int) -> None:
         """Scrub on a timeline drag, showing the frame under the cursor (no undo)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -2860,6 +3165,8 @@ class Main_Window(QMainWindow):
         the transport waits and this slot only advances the timeline/view once the
         frame is actually shown, so the marker never runs ahead of a blank frame.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -2925,11 +3232,16 @@ class Main_Window(QMainWindow):
 
         Invalidate the per-frame composite cache + recomposite the active frame,
         and re-sync the layer panel's frame index. The timeline rebuilds itself.
+
+        An undo or redo can shorten the frame list while the timeline still
+        holds the old active index (it clamps only when it rebuilds, after this),
+        so the index is brought into the document's range before it is shared.
         """
         record = self.active_tab()
         if record is None:
             return
-        index = self._timeline_panel.active_index
+        last = len(record.document.frames) - 1
+        index = min(self._timeline_panel.active_index, last)
         self._active_frame = index
         record.scene.refresh_frames(index)
         self._layer_panel.set_frame_index(index)
@@ -2971,9 +3283,11 @@ class Main_Window(QMainWindow):
         """Close the document tab at ``index``."""
         if not 0 <= index < len(self._tabs_data):
             return
+        self._end_gestures_before_leaving()
         # Stop any playback so the timer never advances a closed document.
         self._playback_controls.stop()
         record = self._tabs_data.pop(index)
+        self._checkpoint_session.discard(record.stack)
         # Close any extra views onto this document's scene before it is dropped
         # (they share the closing scene; a stale view must not outlive it).
         self._multi_view.close_all()
@@ -2981,6 +3295,9 @@ class Main_Window(QMainWindow):
         record.scene.shutdown_prewarm()
         self._undo_group.removeStack(record.stack)
         self._tab_widget.removeTab(index)
+        # A closed stack keeps its parent, so its steps, a jump's whole document
+        # among them, are released here.
+        record.stack.clear()
         # Release this tab's update-prompt session
         # memory, keyed by project_key now that decide()/resolve_library_edits
         # scope the bucket that way (bounds retention; not required for
@@ -3072,8 +3389,17 @@ class Main_Window(QMainWindow):
         return record.document if record is not None else None
 
     @staticmethod
-    def _edit_target(record: _DocTab) -> Optional[EditTarget]:
+    def _edit_target(
+        record: _DocTab, written: Optional[PixelBuffer] = None
+    ) -> Optional[EditTarget]:
         """Return where an edit on ``record``'s active layer lands (`REQ-P10-UI-025`).
+
+        ``written`` is the buffer the edit writes; leave it out for an edit
+        that works on the active layer itself. ``None`` when ``written`` is a
+        mask, a layer's or a group's. A branch record carries no mask: its
+        pixels are read from the named layer's own buffer, so a record for a
+        mask edit would hold pixels the edit never changed, and a merge would
+        put them back over another branch's work.
 
         The context — which frame and which layer track an edit landed on —
         exists only in the UI, which holds the active ``Document``: no ``logic/``
@@ -3088,6 +3414,8 @@ class Main_Window(QMainWindow):
         ``unaccounted`` (`REQ-P10-UI-026`) instead of guessed.
         """
         layer = record.scene.active_layer()
+        if written is not None and written is not layer.buffer:
+            return None
         if layer.layer_id <= 0:
             return None
         return EditTarget(frame_index=record.scene.frame_index, layer_id=layer.layer_id)
@@ -3156,7 +3484,12 @@ class Main_Window(QMainWindow):
             except (FileImportError, ProjectIOError) as exc:
                 # Corrupt / malformed / oversized / invalid project → error notice,
                 # state left intact, batch continues (REQ-DDI-UI-007, SC-U008-3).
-                self._notify_import_error(path, exc)
+                # The KIND of the file picks the notice, never the exception type:
+                # a dropped project that cannot be opened gets the open notice.
+                if file_type is FileType.PROJECT:
+                    self._notify_open_error(path, exc)
+                else:
+                    self._notify_import_error(path, exc)
 
     def _import_image_drop(self, path: str) -> None:
         """IMAGE drop → decode to RGBA and open as a NEW document tab (UI-003).
@@ -3205,8 +3538,8 @@ class Main_Window(QMainWindow):
             clicked = box.clickedButton()
             if clicked is cancel_button or clicked is None:
                 return  # abort: leave everything unchanged (SC-U004-3)
-            if clicked is save_button and not self._save_for_guard():
-                return  # a cancelled save must not lose the unsaved work
+            if clicked is save_button and not self._save_for_guard(record):
+                return  # a cancelled or failed save must not lose the unsaved work
         self.open_document(path)
         # REPLACE the previously active document: the project opened in a new tab
         # (now current); close the old tab, if any (indices below the new one are
@@ -3246,31 +3579,26 @@ class Main_Window(QMainWindow):
             )
         )
 
-    def _save_for_guard(self) -> bool:
-        """Save the active document for the dirty guard; ``False`` if cancelled.
+    def _save_for_guard(self, record: _DocTab) -> bool:
+        """Save ``record`` for the dirty guard; ``False`` if it was not saved.
 
-        Prompts for a path (the shipped Save-As flow) and saves via
-        :meth:`save_document` (which marks the stack clean). Returns ``False`` when
-        the user cancels the file dialog, so the caller can abort the open rather
+        The same save as File > Save (:meth:`_save_tab`). ``False`` means the
+        user cancelled or the save failed, so the caller aborts the open rather
         than silently discard unsaved work (REQ-DDI-UI-004, Save branch).
         """
-        if self.active_tab() is None:
-            return True
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            self.tr("Save Project"),
-            "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
-        )
-        if not path:
-            return False
-        self.save_document(path)
-        return True
+        return self._save_tab(record, ask_name=False)
 
     def _notify_unsupported(self, path: str) -> None:
         """Non-blocking notice that a dropped file's type is unsupported (UI-006)."""
         self.statusBar().showMessage(
             self.tr("Unsupported file type: %1").replace("%1", Path(path).name),
+            UI_NOTICE_DURATION_MS,
+        )
+
+    def _notify_press_refused(self) -> None:
+        """Say why a press did nothing: a job is writing (REQ-P1-UI-027)."""
+        self.statusBar().showMessage(
+            self.tr("A job is changing the drawing. Press again when it has finished."),
             UI_NOTICE_DURATION_MS,
         )
 
@@ -3284,6 +3612,24 @@ class Main_Window(QMainWindow):
             self.tr("Layer is locked."),
             UI_NOTICE_DURATION_MS,
         )
+
+    def _refuse_uneditable_target(self, record: _DocTab) -> bool:
+        """Refuse, with one notice, a command whose target cannot be edited.
+
+        The target is the layer or group whose mask is being edited, else the
+        active layer. The lock is asked first and has its own notice
+        (REQ-P4-LOGIC-010, REQ-P4-LOGIC-016). Then the brush's question is
+        asked, which refuses the pixels of a reference or smart layer
+        (REQ-P4-LOGIC-013, REQ-P4-UI-010, REQ-P4-LOGIC-014, REQ-P4-UI-011).
+        Returns ``True`` when the caller must do nothing: no dialog, no command.
+        """
+        if record.scene.is_active_locked():
+            self._notify_layer_locked()
+            return True
+        if not record.scene.is_active_editable():
+            self._notify_layer_not_editable()
+            return True
+        return False
 
     def _notify_last_frame_removal_refused(self) -> None:
         """Non-blocking notice that a last-frame removal was refused (D-22).
@@ -3386,9 +3732,36 @@ class Main_Window(QMainWindow):
             ),
         )
 
+    def _notify_open_error(self, path: str, exc: Exception) -> None:
+        """Surface a project that could not be opened, without crashing.
+
+        Used by File > Open and by a dropped project file; dropped images and
+        palettes keep :meth:`_notify_import_error`.
+        """
+        QMessageBox.warning(
+            self,
+            self.tr("Open Failed"),
+            self.tr("Could not open %1:\n%2")
+            .replace("%1", Path(path).name)
+            .replace(
+                "%2",
+                failure_messages.failure_text(
+                    failure_messages.logged_failure_kind(exc)
+                ),
+            ),
+        )
+
     # -- slots ------------------------------------------------------------
 
+    def _end_gestures_before_leaving(self) -> None:
+        """End a held gesture before the drawing it is on is left."""
+        if self._active_view is not None:
+            self._active_view.abandon_pending_click()
+            self._active_view.finish_gesture()
+        self._tilemap_canvas.finish_gesture()
+
     def _on_tab_changed(self, index: int) -> None:
+        self._end_gestures_before_leaving()
         # Commit a live float on the view being left before switching (a float is
         # a transient edit state, committed on tool/tab switch — REQ-P2-UI-033).
         outgoing_scene: Optional[CanvasScene] = None
@@ -3426,6 +3799,7 @@ class Main_Window(QMainWindow):
             self._update_cloud_status()
             self._refresh_registration_actions_ui()
             self._refresh_ingress_actions_ui()
+            self._refresh_checkpoints_action()
             return
         self._active_view = record.view
         self._undo_group.setActiveStack(record.stack)
@@ -3450,6 +3824,7 @@ class Main_Window(QMainWindow):
         self._update_cloud_status()
         self._refresh_registration_actions_ui()
         self._refresh_ingress_actions_ui()
+        self._refresh_checkpoints_action()
 
     #: Incoming tool ids that discard the active selection on entry
     #: (REQ-IS-UI-029). Re-activating an already-active
@@ -3464,6 +3839,10 @@ class Main_Window(QMainWindow):
     def _on_tool_action(self) -> None:
         action = self.sender()
         if isinstance(action, QAction):
+            if self._guard.refuses_command():
+                # Qt has already checked the new button: put the old back.
+                self._tool_actions[self._active_tool_id].setChecked(True)
+                return
             record = self.active_tab()
             # Commit a live float before the tool changes (REQ-P2-UI-033).
             if record is not None:
@@ -3573,14 +3952,14 @@ class Main_Window(QMainWindow):
         if isinstance(node, Layer):
             record.scene.set_active_layer(node)
 
-    def _on_mask_edit_toggled(self, enabled: bool) -> None:
-        """Route paint to the active layer's mask buffer when editing a mask.
+    def _on_mask_edit_toggled(self, enabled: bool, node: Optional[LayerNode]) -> None:
+        """Route paint to the selected node's mask buffer when editing a mask.
 
         The canvas recomposites with the mask modulating alpha (REQ-P4-UI-009).
         """
         record = self.active_tab()
         if record is not None:
-            record.scene.set_mask_edit(enabled)
+            record.scene.set_mask_edit(enabled, node)
 
     # -- palette workflows (REQ-P3-UI-001/-007..-013) --------------------
 
@@ -3598,12 +3977,45 @@ class Main_Window(QMainWindow):
         if record is None:
             return
         palette = record.document.palette
+        self._show_palette(palette)
+        record.scene.set_display_palette(palette.colors())
+
+    def _show_palette(self, palette: Palette) -> None:
+        """Fill the palette surfaces, the canvas apart, from ``palette``."""
+        self._shown_palette, self._shown_colors = palette, palette.colors()
         self._palette_panel.set_palette(palette)
         self._cycling_panel.set_palette(palette)
         self._dither_tool.set_palette(palette)
-        record.scene.set_display_palette(palette.colors())
         # Lazy: defer the buffer scan unless the analytics dock is visible.
         self._analytics_view.request_refresh()
+
+    def _follow_palette_step(self, _index: int) -> None:
+        """Bring the palette surfaces level after a step that changed the palette.
+
+        An operation on pixels may add the transparent entry, and its Undo takes
+        it away (REQ-P2-LOGIC-038). The scene follows by itself when it
+        repaints. A step that left the palette alone costs one comparison. The
+        picked swatch and the paint colour stay, as on a branch switch.
+        """
+        stack = self._undo_group.activeStack()
+        if stack is None:
+            return  # also while the stacks are torn down with the window
+        record = self.active_tab()
+        if record is None or record.stack is not stack:
+            return
+        palette = record.document.palette
+        if palette is not self._shown_palette or palette.colors() == self._shown_colors:
+            return  # another tab's palette is bound by the tab change itself
+        swatches = cast(QListWidget, self._palette_panel.findChild(QListWidget))
+        entries = cast(QListWidget, self._palette_editor.findChild(QListWidget))
+        held = [(listing, _held_entry(listing)) for listing in (swatches, entries)]
+        picked_row = held[0][1][1]
+        with QSignalBlocker(swatches), QSignalBlocker(entries):
+            self._show_palette(palette)
+            self._palette_editor.refresh()
+            for listing, entry in held:
+                _restore_entry(listing, *entry)
+            self._match_paint_index_to_palette(record, swatches, picked_row)
 
     def _on_ramp_picked(self, color: RGBA) -> None:
         """Apply a ramp swatch to the active colour (REQ-P3-UI-007)."""
@@ -3622,7 +4034,7 @@ class Main_Window(QMainWindow):
     def _on_constrain(self, preset: str) -> None:
         """Constrain the buffer/selection onto a hardware palette (REQ-P3-UI-009)."""
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         palette = preset_palette(preset)
         if palette is None:
@@ -3631,7 +4043,7 @@ class Main_Window(QMainWindow):
         mask = record.view.active_selection()
         try:
             command = make_constraint_command(
-                buffer, palette, mask=mask, target=self._edit_target(record)
+                buffer, palette, mask=mask, target=self._edit_target(record, buffer)
             )
         except (QuantizeError, PaletteError) as exc:
             QMessageBox.warning(
@@ -3661,7 +4073,7 @@ class Main_Window(QMainWindow):
     def _on_cycle_apply(self, start: int, end: int, step: int) -> None:
         """Commit a colour-cycle state to the buffer as one command (REQ-P3-UI-012)."""
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         buffer = record.scene.active_buffer()
         if buffer.mode is not ColorMode.INDEXED:
@@ -3673,7 +4085,7 @@ class Main_Window(QMainWindow):
             return
         try:
             command = make_cycle_command(
-                buffer, start, end, step, target=self._edit_target(record)
+                buffer, start, end, step, target=self._edit_target(record, buffer)
             )
         except PaletteError as exc:
             QMessageBox.warning(
@@ -3710,8 +4122,10 @@ class Main_Window(QMainWindow):
 
     def _on_palette_swap(self) -> None:
         """Define + apply an index remap as one command (REQ-P3-UI-013)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         buffer = record.scene.active_buffer()
         if buffer.mode is not ColorMode.INDEXED:
@@ -3732,7 +4146,7 @@ class Main_Window(QMainWindow):
                 buffer,
                 mapping,
                 record.view.active_selection(),
-                target=self._edit_target(record),
+                target=self._edit_target(record, buffer),
             )
         except PaletteError as exc:
             QMessageBox.warning(
@@ -3753,6 +4167,17 @@ class Main_Window(QMainWindow):
             )
         )
 
+    # -- lifted pixels (REQ-P2-UI-033, -037) ------------------------------
+
+    def _put_down_lifted_pixels(self, record: "_DocTab") -> bool:
+        """Put down a tab's lifted pixels before a command reads the drawing.
+
+        Returns whether the command may go on: ``False`` when the user cancels
+        the overwrite question, which leaves the pixels lifted.
+        """
+        record.view.commit_active_float()
+        return not record.view.floating_controller().is_active()
+
     # -- indexed-mode conversion (REQ-P3-UI-014) --------------------------
 
     def _on_convert_to_indexed(self) -> None:
@@ -3761,14 +4186,35 @@ class Main_Window(QMainWindow):
         Colour mode is a document-wide authority (ADR-0008 D1/D5): the logic
         command flips every frame's buffer(s) **and** ``Document.mode`` together,
         collapsing each frame to a single indexed layer (D4 flatten-then-index).
-        Exactly one command is pushed onto the tab's undo stack.
+        Exactly one command is pushed onto the tab's undo stack. A conversion
+        that cannot keep transparency is refused: the user is told why and
+        nothing changes.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
-        if record is None:
+        if record is None or not self._put_down_lifted_pixels(record):
             return
         palette = record.document.palette
         try:
             command = record.document.make_convert_to_indexed_command(palette)
+        except TransparencyError as exc:
+            failure_messages.log_failure(exc)
+            # The reason picks the sentence; the exception's text is never shown.
+            if exc.reason is TransparencyRefusal.NO_TRANSPARENT_ENTRY:
+                message = self.tr(
+                    "The document has fully transparent pixels, but the palette is "
+                    "full and has no fully transparent colour. Remove one colour "
+                    "from the palette, then convert again."
+                )
+            else:
+                message = self.tr(
+                    "The document has visible pixels, but the palette has no visible "
+                    "colour. Add a colour that is not fully transparent to the "
+                    "palette, then convert again."
+                )
+            QMessageBox.warning(self, self.tr("Convert to Indexed"), message)
+            return
         except (DocumentError, IndexedModeError, PaletteError) as exc:
             QMessageBox.warning(
                 self,
@@ -3778,6 +4224,11 @@ class Main_Window(QMainWindow):
                 ),
             )
             return
+        checkpoint_id = self._take_checkpoint(
+            record, LABEL_TO_INDEXED, self.tr("Convert to Indexed")
+        )
+        if checkpoint_id is None:
+            return
         record.stack.push(
             LogicCommand(
                 command,
@@ -3785,6 +4236,7 @@ class Main_Window(QMainWindow):
                 self.tr("Convert to Indexed"),
                 record_trace=self._branching_session.record_traces,
                 document=record.document,
+                checkpoint_id=checkpoint_id,
             )
         )
 
@@ -3795,8 +4247,10 @@ class Main_Window(QMainWindow):
         every frame's single indexed layer to RGBA **and** ``Document.mode`` in one
         step (ADR-0008 D4). Exactly one command is pushed onto the undo stack.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
-        if record is None:
+        if record is None or not self._put_down_lifted_pixels(record):
             return
         palette = record.document.palette
         try:
@@ -3810,6 +4264,11 @@ class Main_Window(QMainWindow):
                 ),
             )
             return
+        checkpoint_id = self._take_checkpoint(
+            record, LABEL_TO_RGBA, self.tr("Convert to RGBA")
+        )
+        if checkpoint_id is None:
+            return
         record.stack.push(
             LogicCommand(
                 command,
@@ -3817,8 +4276,126 @@ class Main_Window(QMainWindow):
                 self.tr("Convert to RGBA"),
                 record_trace=self._branching_session.record_traces,
                 document=record.document,
+                checkpoint_id=checkpoint_id,
             )
         )
+
+    # -- mode-transition checkpoints (REQ-P6-LOGIC-035, -UI-037) ----------
+
+    def _take_checkpoint(
+        self, record: "_DocTab", label: str, title: str
+    ) -> Optional[int]:
+        """Keep the document as it is before a conversion is applied.
+
+        Returns the checkpoint's id, or ``None`` when it cannot be made: the
+        user is told under ``title``, the refused command's name, and the
+        conversion must not be applied.
+        """
+        try:
+            return self._checkpoint_session.take(
+                record.stack, record.document, label, record.line
+            )
+        except (MemoryError, ValueError) as exc:
+            failure_messages.log_failure(exc)
+            QMessageBox.warning(
+                self,
+                title,
+                self.tr(
+                    "The document was not converted because a checkpoint could not "
+                    "be created. Your document is unchanged."
+                ),
+            )
+            return None
+
+    def _jump_to_checkpoint(self, checkpoint_id: int, confirm: ConfirmCallback) -> bool:
+        """Jump the active document back to a checkpoint; return whether it did.
+
+        ``confirm`` asks the user when the jump needs it. A jump that cannot be
+        made changes nothing and is reported here.
+        """
+        record = self.active_tab()
+        if record is None:
+            return False
+        try:
+            return self._checkpoint_session.jump(
+                record.stack,
+                record.document,
+                checkpoint_id,
+                self._jump_rebind(record),
+                self.tr("Jump to Checkpoint"),
+                confirm,
+                self._timelapse_controls.steps_removed,
+            )
+        except (MemoryError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Checkpoints"),
+                failure_messages.failure_text(
+                    failure_messages.logged_failure_kind(exc)
+                ),
+            )
+            return False
+
+    def _show_checkpoints(self) -> None:
+        """Edit > Checkpoints…: list the active document's checkpoints."""
+        if self._guard.refuses_command():
+            return
+        record = self.active_tab()
+        if record is None or not self._put_down_lifted_pixels(record):
+            return
+        dialog = Checkpoint_Dialog(
+            self._checkpoint_session.checkpoints(record.stack, record.line),
+            self._jump_to_checkpoint,
+            self,
+        )
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _can_list_checkpoints(self) -> bool:
+        """Whether the active tab has a checkpoint that may be jumped to now.
+
+        Only the checkpoints of the line on screen count. It may not while a
+        timelapse playback holds the document or an automation runs.
+        """
+        record = self.active_tab()
+        return (
+            record is not None
+            and not self._playback_locked
+            and not self._automation_controller.is_busy()
+            and bool(self._checkpoint_session.checkpoints(record.stack, record.line))
+        )
+
+    def _refresh_checkpoints_action(self) -> None:
+        """Sync the enablement of Edit > Checkpoints…."""
+        self._checkpoints_action.setEnabled(self._can_list_checkpoints())
+
+    def _jump_rebind(self, record: "_DocTab") -> Callable[[], None]:
+        """Rebind callback for a jump, its undo and its redo.
+
+        The document object stays, but everything in it is another object, so
+        every surface that holds a part of it is bound again. A frame, tileset
+        or tilemap that is gone gives way to one the document has.
+        """
+
+        def rebind() -> None:
+            document = record.document
+            frame = min(record.scene.frame_index, len(document.frames) - 1)
+            record.view.clear_selection()
+            record.scene.set_document(document)
+            record.scene.set_frame_index(frame)
+            if record is not self.active_tab():
+                return  # a tab change binds the panels
+            if not any(held is self._active_tileset for held in document.tilesets):
+                self._active_tileset = None
+            if not any(held is self._active_tilemap for held in document.tilemaps):
+                self._active_tilemap = None
+            self._bind_symmetry_panel(record)
+            self._bind_panels_to_branch_document(record)
+            self._preview_window.set_document_ppi(document.ppi)
+            self._analytics_view.request_refresh()
+            self._refresh_registration_actions_ui()
+
+        return rebind
 
     def _mode_switch_rebind(self, record: "_DocTab") -> Callable[[], None]:
         """Rebind callback for a whole-document colour-mode switch (ADR-0008 D4/D5).
@@ -3835,7 +4412,9 @@ class Main_Window(QMainWindow):
         - ``layer_panel.rebuild`` repopulates the tree so the panel collapses to one
           layer on →indexed and re-expands the multi-layer tree on undo→RGBA;
         - the selection is dropped (indices/structure changed) and the mode
-          indicator + convert-action states refresh.
+          indicator + convert-action states refresh;
+        - every palette surface is re-read, because a conversion may append a
+          palette entry and its undo removes it.
 
         Runs on apply, undo and redo so the UI always mirrors ``Document.mode``.
         """
@@ -3845,22 +4424,35 @@ class Main_Window(QMainWindow):
             self._layer_panel.rebuild()
             record.view.clear_selection()
             self._refresh_mode_ui()
+            self._palette_editor.refresh()
+            self._on_palette_edited()
 
         return rebind
 
     def _refresh_mode_ui(self) -> None:
-        """Sync the mode indicator + convert-action enablement to ``Document.mode``.
+        """Sync the mode indicator and the Convert commands to ``Document.mode``.
 
         Reads the document-level mode — the single colour-mode authority
         (ADR-0008 D5) — rather than a per-buffer ``active_buffer().mode``.
+        A conversion runs this once its checkpoint is taken, so the Checkpoints
+        command is synced here too.
+        """
+        self._refresh_checkpoints_action()
+        self._refresh_convert_actions()
+        record = self.active_tab()
+        if record is not None:
+            self._palette_panel.set_mode(record.document.mode)
+
+    def _refresh_convert_actions(self) -> None:
+        """Sync the enablement of the two Convert commands.
+
+        Each is available for a document in the other colour mode, and neither
+        while a timelapse playback holds it (REQ-P9-UI-016).
         """
         record = self.active_tab()
-        if record is None:
-            self._to_indexed_action.setEnabled(False)
-            self._to_rgba_action.setEnabled(False)
-            return
-        mode = record.document.mode
-        self._palette_panel.set_mode(mode)
+        mode = None
+        if record is not None and not self._playback_locked:
+            mode = record.document.mode
         self._to_indexed_action.setEnabled(mode is ColorMode.RGBA)
         self._to_rgba_action.setEnabled(mode is ColorMode.INDEXED)
 
@@ -4050,22 +4642,31 @@ class Main_Window(QMainWindow):
             )
             return
         self._pending_bundle_import_dir = target_dir
-        self._asset_session.import_project_bundle_from_file(target_dir, parent=self)
+        self._pending_bundle_removed_masks = []
+        self._asset_session.import_project_bundle_from_file(
+            target_dir,
+            parent=self,
+            removed_group_masks=self._pending_bundle_removed_masks,
+        )
 
     def _on_project_bundle_imported(self, payload: object) -> None:
         """Open a reconstructed project into a new tab (``projectBundleImported``).
 
         ``payload`` is the session's ``(document, catalog)`` pair; the
         bundle's own catalog is never merged into the open library and is discarded
-        here.
+        here. If the import left out a group mask, the tab is marked modified and
+        one notice names the groups.
         """
         document, _catalog = cast(Tuple[Document, object], payload)
         target_dir = self._pending_bundle_import_dir
         self._pending_bundle_import_dir = None
+        removed_group_masks = self._pending_bundle_removed_masks
+        self._pending_bundle_removed_masks = []
         title = (
             target_dir.name if target_dir is not None else self.tr("Imported Project")
         )
         self._add_document_tab(document, title)
+        self._report_removed_group_masks(removed_group_masks)
 
     # -- colour hub (REQ-P3-UI-003/-004/-006) ----------------------------
 
@@ -4306,26 +4907,30 @@ class Main_Window(QMainWindow):
             self,
             self.tr("Open Project"),
             "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
+            self.tr("Pixel projects (*%1)").replace("%1", _open_suffix_patterns()),
         )
         if path:
-            self.open_document(path)
+            try:
+                self.open_document(path)
+            except ProjectIOError as exc:
+                self._notify_open_error(path, exc)
 
     def _on_save(self) -> None:
-        self._on_save_as()
+        """File > Save: write the project's own file, or ask for a name.
+
+        A name is asked when the project has no file, when its file holds
+        another line than the one on screen, or when another tab has saved to
+        it since.
+        """
+        record = self.active_tab()
+        if record is not None:
+            self._save_tab(record, ask_name=False)
 
     def _on_save_as(self) -> None:
+        """File > Save As: ask for a name and save the project to it."""
         record = self.active_tab()
-        if record is None:
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            self.tr("Save Project"),
-            "",
-            self.tr("Pixel projects (*%1)").replace("%1", FILE_SUFFIX),
-        )
-        if path:
-            self.save_document(path)
+        if record is not None:
+            self._save_tab(record, ask_name=True)
 
     # -- cloud (REQ-P10-UI-001..005; Phase-10 Slice A) -------------------
 
@@ -4461,7 +5066,23 @@ class Main_Window(QMainWindow):
             return
         for region in regions:
             rect = QRectF(region.x, region.y, region.width, region.height)
-            record.scene.refresh_rect(rect)
+            # A received change writes to the project without a command, so nothing
+            # else drops the stored group pictures: naming the written buffer drops
+            # those that show it, and naming none drops all of the shown frame's.
+            record.scene.refresh_rect(rect, self._region_buffer(record, region))
+
+    @staticmethod
+    def _region_buffer(record: "_DocTab", region: DirtyRegion) -> Optional[PixelBuffer]:
+        """Return the pixel buffer of ``region``'s layer, if its frame is on screen.
+
+        ``None`` for a frame that is not on screen, or a layer that is not found.
+        """
+        if region.frame_index != record.scene.frame_index:
+            return None
+        for layer in iter_layers(record.document.frames[region.frame_index].layers):
+            if layer.layer_id == region.layer_id:
+                return layer.buffer
+        return None
 
     def _on_presence_received(self, payload: object) -> None:
         """Route an ephemeral presence payload to the active tab's cursor overlay."""
@@ -4484,10 +5105,24 @@ class Main_Window(QMainWindow):
         materialised/merged document is bound to the active scene + rebinds the
         real-time session so later remote updates apply to it.
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None or not isinstance(document, Document):
             return
         record.document = document
+        names = self._branching_session.branch_names()
+        active = self._branching_session.active_branch()
+        # A name that is gone, a merged one, loses its line.
+        self._branch_lines = {
+            name: mark for name, mark in self._branch_lines.items() if name in names
+        }
+        if names and active != names[0]:
+            record.line = self._branch_lines.setdefault(active, object())
+        else:
+            record.line = record.main_line
+        # A switch or a merge replaces the drawing and adds no undo step.
+        self._checkpoint_session.branch_switched(record.stack)
         record.scene.set_document(document)
         record.scene.refresh_all()
         self._realtime_session.set_document(document)
@@ -4496,6 +5131,73 @@ class Main_Window(QMainWindow):
         # mainline document object changes here, so the recording sink must
         # follow it or the next stroke would record against the stale one.
         record.view.set_recording(self._branching_session.record_traces, document)
+        self._bind_panels_to_branch_document(record)
+
+    def _bind_panels_to_branch_document(self, record: "_DocTab") -> None:
+        """Bind the panels to a switched or merged branch document.
+
+        A panel holds the document it was bound to, so without this a command
+        from it edits a document that is no longer on screen. What belongs to
+        the user's hand and not to the project stays: the paint colour, the
+        picked swatch and the palette editor's entry. In an indexed project the
+        paint index means an entry of the palette on screen, so
+        :meth:`_match_paint_index_to_palette` may move it, and with it the
+        colour and the picked swatch. The two swatch lists stay silent
+        meanwhile, so refilling or picking them picks no colour.
+        """
+        swatches = cast(QListWidget, self._palette_panel.findChild(QListWidget))
+        entries = cast(QListWidget, self._palette_editor.findChild(QListWidget))
+        held = [(listing, _held_entry(listing)) for listing in (swatches, entries)]
+        picked_row = held[0][1][1]
+        with QSignalBlocker(swatches), QSignalBlocker(entries):
+            self._bind_palette_workflows(record)
+            for listing, entry in held:
+                _restore_entry(listing, *entry)
+            self._match_paint_index_to_palette(record, swatches, picked_row)
+        # Stopping the cycle preview hands the canvas the colours of the palette
+        # it was bound to before, so give it the ones on screen.
+        record.scene.set_display_palette(record.document.palette.colors())
+
+    def _match_paint_index_to_palette(
+        self, record: "_DocTab", swatches: QListWidget, picked_row: int
+    ) -> None:
+        """Keep an indexed paint index on an entry of the palette on screen.
+
+        ``swatches`` is the refilled Palette list with its pick put back, and
+        ``picked_row`` the row picked before the refill, -1 for none. A picked
+        colour the palette holds keeps the paint colour, and the index follows
+        it if it changed place. A picked colour the palette lacks, or an index
+        past its end with nothing picked, takes the entry in the same place,
+        else the last one: index, colour and picked swatch. Nothing changes in
+        an RGBA project or with an empty palette, and no colour square is
+        shown. The caller keeps ``swatches`` silent.
+        """
+        colours = record.document.palette.colors()
+        if record.document.mode is not ColorMode.INDEXED or not colours:
+            return
+        picked = swatches.selectedItems()
+        if picked:
+            row = swatches.row(picked[0])
+            if row == picked_row:
+                return
+            self._set_active_index(row)
+        elif picked_row < 0 and self._active_index < len(colours):
+            return
+        else:
+            index = min(self._active_index, len(colours) - 1)
+            colour = colours[index]
+            # Not _set_active_color: it shows the colour square, and it takes
+            # the first entry holding the colour rather than this place.
+            self._set_active_index(index)
+            self._active_color = colour
+            record.view.set_active_color(colour)
+            self._palette_editor.set_active_color(colour)
+            self._ramp_picker.set_base_color(colour)
+            swatches.setCurrentRow(index)
+            swatches.item(index).setSelected(True)
+        # The tileset editor was handed the hand as it was, while being bound.
+        self._tileset_editor.set_active_color(self._active_color)
+        self._tileset_editor.set_active_index(self._active_index)
 
     def _on_open_diff_requested(self, name: str) -> None:
         """Build + show the modeless pre-merge diff dialog (REQ-P10-UI-014/-025/-026).
@@ -4673,7 +5375,15 @@ class Main_Window(QMainWindow):
             return
         # Re-open the autosaved working copy from the RECOVERY SLOT (read via
         # get_recovery, not a version fetch) with the same defensive decode.
-        self._cloud_controller.submit("recover", make_recover_job(port, project_id))
+        self._pending_cloud_removed_masks = []
+        self._cloud_controller.submit(
+            "recover",
+            make_recover_job(
+                port,
+                project_id,
+                removed_group_masks=self._pending_cloud_removed_masks,
+            ),
+        )
 
     def _on_cloud_succeeded(self, kind: str, result: object) -> None:
         """Consume an off-thread cloud result on the GUI thread (token-filtered)."""
@@ -4706,6 +5416,10 @@ class Main_Window(QMainWindow):
                 self._pending_restore_version_id = None
                 self.statusBar().showMessage(self.tr("Restored from cloud."), 4000)
                 self._update_cloud_status()
+                # Taken before the notice: it runs its own event loop.
+                removed_group_masks = self._pending_cloud_removed_masks
+                self._pending_cloud_removed_masks = []
+                self._report_removed_group_masks(removed_group_masks)
 
     def _show_version_browser(self, result: object, *, restore_on_pick: bool) -> None:
         """Open the version browser over an off-thread-fetched version list."""
@@ -4739,8 +5453,15 @@ class Main_Window(QMainWindow):
         # unsaved state protected). restore_on_pick distinguishes the open flow's
         # implicit browse from an explicit version browse (both restore identically).
         self._pending_restore_version_id = chosen.version_id
+        self._pending_cloud_removed_masks = []
         self._cloud_controller.submit(
-            "restore", make_restore_job(port, project_id, chosen.version_id)
+            "restore",
+            make_restore_job(
+                port,
+                project_id,
+                chosen.version_id,
+                removed_group_masks=self._pending_cloud_removed_masks,
+            ),
         )
 
     def _on_cloud_failed(self, kind: str, message: str) -> None:
@@ -4849,8 +5570,10 @@ class Main_Window(QMainWindow):
         record.view.set_selection(inverted if not inverted.is_empty else None)
 
     def _on_clear_selection(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
-        if record is None:
+        if record is None or self._refuse_uneditable_target(record):
             return
         mask = record.view.active_selection()
         if mask is None or mask.is_empty:
@@ -4860,28 +5583,18 @@ class Main_Window(QMainWindow):
         if box is None:
             return
         x0, y0, x1, y1 = box
-        blank = TRANSPARENT if buffer.mode is ColorMode.RGBA else 0
-
-        def clear_op(scratch: PixelBuffer) -> List[tuple[int, int]]:
-            scratch.fill_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, blank)
-            return [
-                (x, y)
-                for y in range(y0, y1 + 1)
-                for x in range(x0, x1 + 1)
-                if mask.is_selected(x, y)
-            ]
-
         label = self.tr("Clear Selection")
-        edit = history.record_edit(
+        command = clear_selection(
             buffer,
-            lambda b: apply_masked(b, clear_op, mask),
-            label=label,
-            target=self._edit_target(record),
+            mask,
+            target=self._edit_target(record, buffer),
+            palette=record.document.palette,
         )
+        command.execute()  # PaintCommand takes an applied command
         dirty = QRectF(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
         record.stack.push(
             PaintCommand(
-                edit,
+                command,
                 record.scene.refresh_rect,
                 dirty,
                 text=label,
@@ -4980,7 +5693,11 @@ class Main_Window(QMainWindow):
             return
         layer: Layer = record.scene.active_layer()
         command = transform.make_transform_command(
-            layer, fn, mask, target=self._edit_target(record)
+            layer,
+            fn,
+            mask,
+            target=self._edit_target(record),
+            palette=record.document.palette,
         )
         dims_change = isinstance(command, history.FunctionCommand)
         self._apply_buffer_command(command, dims_change, text)
@@ -5002,6 +5719,8 @@ class Main_Window(QMainWindow):
         )
 
     def _on_scale(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5038,7 +5757,11 @@ class Main_Window(QMainWindow):
         layer: Layer = record.scene.active_layer()
         try:
             command = transform.make_transform_command(
-                layer, fn, mask, target=self._edit_target(record)
+                layer,
+                fn,
+                mask,
+                target=self._edit_target(record),
+                palette=record.document.palette,
             )
         except TransformError as exc:
             QMessageBox.warning(
@@ -5057,11 +5780,13 @@ class Main_Window(QMainWindow):
 
         Unlike Scale (which resamples the active layer's pixels only), this
         changes the canvas dimensions themselves via
-        ``Document.resize_canvas`` — already correct across every frame,
-        layer and mask (Article I) — wrapped as one
-        :class:`CanvasResizeCommand` so the whole document-wide resize undoes
-        in a single step (F1/FIX-05).
+        ``Document.resize_canvas`` (Article I), which resizes every layer
+        buffer and every layer and group mask in every frame. It is wrapped as
+        one :class:`CanvasResizeCommand`, which restores all of them, so the
+        whole document-wide resize undoes in a single step (F1/FIX-05).
         """
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5093,6 +5818,8 @@ class Main_Window(QMainWindow):
         record.stack.push(command)
 
     def _on_rotsprite(self) -> None:
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5103,9 +5830,16 @@ class Main_Window(QMainWindow):
         layer: Layer = record.scene.active_layer()
         mask = record.view.active_selection()
         command = make_rotsprite_command(
-            layer, angle, mask, target=self._edit_target(record)
+            layer,
+            angle,
+            mask,
+            target=self._edit_target(record),
+            palette=record.document.palette,
         )
-        dims_change = isinstance(command, history.FunctionCommand)
+        # Without a selection the whole buffer is exchanged and the canvas has
+        # to be bound to the new one. The command's class cannot tell: it is
+        # wrapped when the turn adds the transparent entry.
+        dims_change = mask is None
         self._apply_buffer_command(command, dims_change, self.tr("Rotate (RotSprite)"))
 
     # -- RotSprite preview rendering (presentation of a logic result) ----
@@ -5115,8 +5849,11 @@ class Main_Window(QMainWindow):
         if record is None:
             return None
         thumbnail = self._preview_thumbnail(record.scene.active_buffer())
-        rotated = rotsprite(thumbnail, angle)
-        return self._buffer_to_qimage(rotated, record.document.palette.colors())
+        palette = record.document.palette
+        # The corners as the result will have them, before any entry is added.
+        fill = removed_value(thumbnail.mode, palette)
+        rotated = rotsprite(thumbnail, angle, fill=fill)
+        return self._buffer_to_qimage(rotated, display_colors(palette))
 
     @staticmethod
     def _preview_thumbnail(buffer: PixelBuffer) -> PixelBuffer:
@@ -5440,19 +6177,40 @@ class Main_Window(QMainWindow):
         )
 
     def _on_autotile_toggled(self, enabled: bool) -> None:
-        """Enable/disable Blob-47 auto-tiling on the active layer (mode change)."""
-        self._tilemap_canvas.set_autotile_enabled(enabled)
+        """Switch Blob-47 auto-tiling on the active layer as one undo entry."""
+        record = self.active_tab()
+        if record is None:
+            return
+        command = self._tilemap_canvas.set_autotile_enabled(enabled)
+        if command is None:
+            return
+        record.stack.push(
+            TilemapCommand(
+                command,
+                self._tilemap_canvas.notify_autotile_changed,
+                self._tilemap_canvas.autotile_label(),
+                record_trace=self._branching_session.record_traces,
+                document=record.document,
+            )
+        )
 
     def _on_tilemap_tool_action(self) -> None:
         """Switch the active tilemap stamping tool (stamp / erase / fill)."""
         action = self.sender()
         if isinstance(action, QAction):
+            if self._guard.refuses_command():
+                held = self._tilemap_canvas.active_tool()
+                for other in self._tilemap_tool_group.actions():
+                    other.setChecked(other.data() == held)
+                return
             tool = action.data()
             if isinstance(tool, TilemapTool):
                 self._tilemap_canvas.set_tool(tool)
 
     def _on_new_tileset_from_image(self) -> None:
         """Load an image, slice it into a tileset, attach it to the document."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5514,6 +6272,8 @@ class Main_Window(QMainWindow):
 
     def _on_new_tilemap(self) -> None:
         """Create an infinite tilemap (with one layer + attached tilesets)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5537,6 +6297,8 @@ class Main_Window(QMainWindow):
 
     def _on_import_tiled(self) -> None:
         """Import a Tiled JSON map into the active document (defensive load)."""
+        if self._guard.refuses_command():
+            return
         record = self.active_tab()
         if record is None:
             return
@@ -5676,8 +6438,8 @@ class Main_Window(QMainWindow):
         """Dispatch DSL ``ops`` on the active document off-thread (UI-004/-006/-007).
 
         The trusted engine runs on the worker; the resulting reversible command is
-        marshalled back to :meth:`_on_automation_result`, which pushes it onto the
-        active tab's undo stack as one :class:`AutomationCommand` (the observable
+        marshalled back to :meth:`_on_automation_result`, which pushes it onto
+        that document's undo stack as one :class:`AutomationCommand` (the observable
         mutation is strictly GUI-thread). The panels emit inert DSL ops — this
         window never interprets script/plugin content and performs **no**
         ``eval``/``exec`` (Article VII).
@@ -5687,7 +6449,10 @@ class Main_Window(QMainWindow):
             return
         self._pending_automation_ops = list(ops)
         self._pending_automation_label = label
-        self._automation_controller.submit(make_dispatch_job(document, list(ops)))
+        self._automation_document = document
+        self._automation_controller.submit(
+            make_dispatch_job(document, list(ops), self._guard)
+        )
 
     def _on_replay_requested(self, macro: Macro, label: str) -> None:
         """Replay ``macro`` on the active document as one undoable command (UI-002).
@@ -5701,10 +6466,24 @@ class Main_Window(QMainWindow):
             return
         self._pending_automation_ops = None
         self._pending_automation_label = label
-        self._automation_controller.submit(make_replay_job(document, macro))
+        self._automation_document = document
+        self._automation_controller.submit(
+            make_replay_job(document, macro, self._guard)
+        )
+
+    def _tab_for_result(self, started_on: Optional[Document]) -> Optional[_DocTab]:
+        """Return the tab a job's result goes to (REQ-P1-UI-027).
+
+        The tab that holds ``started_on``, that very object, shown or not, and
+        ``None`` when no tab holds it any more. With no drawing noted, the tab
+        shown.
+        """
+        if started_on is None:
+            return self.active_tab()
+        return next((t for t in self._tabs_data if t.document is started_on), None)
 
     def _on_automation_result(self, command: Command) -> None:
-        """Push a completed automation edit onto the active undo stack (UI-009).
+        """Push a completed automation edit onto its drawing's undo stack (UI-009).
 
         The worker returns one **unapplied** reversible command with the document
         restored to its pre-run state; wrapping it in a single
@@ -5712,17 +6491,26 @@ class Main_Window(QMainWindow):
         exactly one undoable step. If a recording is active and this run was a
         script / batch / procgen (not a replay), its DSL ops are captured into the
         recording (REQ-P8-LOGIC-004).
+
+        A result whose drawing no tab holds any more is dropped, and one for a
+        drawing that is not shown is not recorded on a branch (REQ-P1-UI-027).
         """
-        record = self.active_tab()
-        if record is None or command is None:
+        if self._guard.refuses_command():
+            self._pending_automation_ops = None  # dropped, and not recorded
             return
+        record = self._tab_for_result(self._automation_document)
+        if record is None or command is None:
+            self._pending_automation_ops = None  # dropped, and not recorded
+            return
+        # The recorder writes into the active drawing, whichever it is given.
+        shown = record is self.active_tab()
         label = self._pending_automation_label or self.tr("Automation")
         record.stack.push(
             AutomationCommand(
                 command,
                 record.scene.refresh_all,
                 label,
-                record_trace=self._branching_session.record_traces,
+                record_trace=(self._branching_session.record_traces if shown else None),
                 document=record.document,
             )
         )
@@ -5749,24 +6537,37 @@ class Main_Window(QMainWindow):
         lock (``self._playback_locked``, REQ-P9-UI-016) so this handler can never
         re-enable undo/redo out from under it.
         """
-        self._undo_action.setEnabled(
-            not busy and not self._playback_locked and self._can_undo()
-        )
-        self._redo_action.setEnabled(
-            not busy and not self._playback_locked and self._can_redo()
-        )
+        self._refresh_undo_redo_enabled()
+        self._refresh_checkpoints_action()
         if busy:
             self.statusBar().showMessage(self.tr("Running automation…"))
         else:
+            # A result is delivered before its run ends, so it has been read.
+            self._automation_document = None
             self.statusBar().clearMessage()
 
-    def _can_undo(self) -> bool:
-        record = self.active_tab()
-        return record is not None and record.stack.canUndo()
+    # -- Undo and Redo ----------------------------------------------------
 
-    def _can_redo(self) -> bool:
-        record = self.active_tab()
-        return record is not None and record.stack.canRedo()
+    def _refresh_undo_redo_enabled(self, *_signal: object) -> None:
+        """Decide whether Undo and Redo are enabled, for every cause.
+
+        The group's history, a running automation and a timelapse playback
+        are read together, so that no signal of the group takes a lock off.
+        A held gesture disables nothing: the command is refused instead.
+        """
+        free = not (self._playback_locked or self._automation_controller.is_busy())
+        self._undo_action.setEnabled(free and self._undo_group.canUndo())
+        self._redo_action.setEnabled(free and self._undo_group.canRedo())
+
+    def _on_undo(self) -> None:
+        if self._guard.refuses_command():
+            return
+        self._undo_group.undo()
+
+    def _on_redo(self) -> None:
+        if self._guard.refuses_command():
+            return
+        self._undo_group.redo()
 
     def _bind_automation(self, record: "_DocTab") -> None:
         """Point the procgen / batch panels at the active document (view state)."""
@@ -5791,17 +6592,23 @@ class Main_Window(QMainWindow):
         return build_backend(config)
 
     def _on_assistant_edits(self, commands: object, label: str) -> None:
-        """Push one assistant turn's edits onto the active undo stack (UI-003).
+        """Push one assistant turn's edits onto its drawing's undo stack (UI-003).
 
         The worker restored the live document and marshalled back the turn's ordered
         **unapplied** commands; wrapping them in a single :class:`AssistantCommand` and
         pushing it applies them on the GUI thread as exactly one undoable step (the
         observable mutation is strictly GUI-thread). A chat-only turn produces no
         command and reaches here with an empty sequence (nothing is pushed).
+
+        The edits go where the automation's go (REQ-P1-UI-027), by the drawing
+        :meth:`Assistant_Dock.turn_document` names.
         """
-        record = self.active_tab()
+        if self._guard.refuses_command():
+            return
+        record = self._tab_for_result(self._assistant_dock_widget.turn_document())
         if record is None or not commands:
             return
+        shown = record is self.active_tab()
         text = label or self.tr("Assistant edit")
         turn_commands = tuple(cast(Sequence[Command], commands))
         record.stack.push(
@@ -5809,7 +6616,7 @@ class Main_Window(QMainWindow):
                 turn_commands,
                 record.scene.refresh_all,
                 text,
-                record_trace=self._branching_session.record_traces,
+                record_trace=(self._branching_session.record_traces if shown else None),
                 document=record.document,
             )
         )
@@ -5846,6 +6653,7 @@ class Main_Window(QMainWindow):
     def _retranslate(self) -> None:
         self.setWindowTitle(about_info.window_title(self.tr("PixelArt Creator")))
         self._retranslate_undo_redo()
+        self._checkpoints_action.setText(self.tr("Checkpoints…"))
         self._toolbar.setWindowTitle(self.tr("Tools"))
         self._palette_dock.setWindowTitle(self.tr("Palette"))
         self._symmetry_dock.setWindowTitle(self.tr("Symmetry"))

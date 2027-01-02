@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Accepted** |
+| Status | **Accepted** — amended in part by ADR-0078 |
 | Date | 2026-07-04 |
 | Author | Architecture |
 | Feature | `phase-7-export` |

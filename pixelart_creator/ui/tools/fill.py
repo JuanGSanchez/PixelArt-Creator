@@ -17,6 +17,7 @@ class FloodFillTool(Tool):
     """
 
     tool_id = "fill"
+    drags = False
 
     def label(self) -> str:
         """Return the translated undo-menu label for a fill."""

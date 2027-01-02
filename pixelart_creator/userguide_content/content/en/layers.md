@@ -94,6 +94,53 @@ single-layer by design — the compositor is RGBA-only.
 The document's colour mode is the single source of truth, so what the canvas shows,
 what is saved to `.pixproj`, and the mode indicator always agree.
 
+**Checkpoints.** Each time you run **Convert to Indexed** or **Convert to RGBA**, the
+program first keeps a **checkpoint**: the whole document as it was immediately before
+that conversion. If the checkpoint cannot be created, the document is not converted
+and a message tells you so.
+
+To go back, choose **Edit ▸ Checkpoints…**, next to Undo and Redo. The
+**Checkpoints** list has one row for each checkpoint, named after the conversion it
+was taken before, with the oldest at the top and the newest selected. Select a row and
+click **OK** (or press **Enter** / **Return**, or double-click the row). The whole
+document returns to that state, its colour mode included, in one step, however much
+you have done since.
+
+The program asks you to confirm before a jump only when there is something to tell
+you; otherwise it jumps at once. **Cancel** in that question changes nothing.
+
+- If the document has changes made after that checkpoint, the question says: *"The
+  document will return to its state before that conversion. You can undo this jump."*
+- If the jump will remove your oldest undo steps (see below), it says: *"This jump
+  removes your oldest undo steps. You will not be able to undo them. Your checkpoints
+  are not affected."* When both apply, one question says both.
+- After you switch or merge a branch, **every** jump asks first, for as long as the
+  document stays open, and the question has the first of these sentences.
+
+A jump is one undo step. **Undo Jump to Checkpoint** brings the document back to how
+it was just before the jump, and **Redo Jump to Checkpoint** makes the jump again.
+Jumping, undoing and redoing add no checkpoint and remove none.
+
+So that a jump can be undone, the program keeps what the jump replaced, and that takes
+memory. Your last two jumps are always kept. Older jumps are kept only while all kept
+jumps together take at most about 133 MB. When a new jump goes over that limit, the
+oldest jumps are dropped, together with every undo step before the oldest jump that
+stays. A timelapse recording then also loses the frames that can no longer be reached,
+and the program tells you how many.
+
+Checkpoints last for the current session only: they are not saved in the project file,
+and closing the document discards them. They have a memory limit of their own, and the
+oldest are dropped first when it is reached. The list shows only the checkpoints made
+on the branch on screen (the mainline counts as a branch); those of another branch are
+listed again when you switch back to it.
+
+**Checkpoints…** is greyed out when the branch on screen has no checkpoint, while a
+timelapse playback holds the document, and while an automation is running. If a
+floating selection has not been committed when you choose it, or when you run either
+Convert command, the selection is committed first; if that changes any pixels, it is
+an undo step of its own. If the program asks **Overwrite Existing Pixels?** and you
+answer **Cancel**, the command stops there.
+
 ## Related topics
 
 - Understand how the stack composites in [Blend modes](blend-modes.md).

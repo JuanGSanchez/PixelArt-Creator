@@ -382,27 +382,7 @@ def test_reference_board_apply_layout_skips_unloadable(qtbot, tmp_path, monkeypa
 # --------------------------------------------------------------------------- #
 
 
-# A parentless QUndoStack holding a command, bound to a Timelapse_Controls (which
-# connects one of its own methods to the stack's signals), crashes natively (access
-# violation, PySide6 6.11.1) when the stack is destroyed from inside the widget's own
-# teardown; Python 3.14 releases a function's locals in reverse order, which exposed
-# it. Unbinding in a finalizer detaches the stack first, and also runs when an
-# assertion fails. Hardening the widget itself is a separate follow-up, after which
-# this fixture can go.
-@pytest.fixture
-def unbind_stack_at_teardown(request):
-    """Return a callable that unbinds ``controls``' undo stack when the test ends."""
-
-    def _register(controls: Timelapse_Controls) -> None:
-        # The closure also keeps the widget alive past the test function's return.
-        request.addfinalizer(lambda: controls.bind_undo_stack(None))
-
-    return _register
-
-
-def test_timelapse_save_load_handlers(
-    qtbot, tmp_path, monkeypatch, make_document, unbind_stack_at_teardown
-):
+def test_timelapse_save_load_handlers(qtbot, tmp_path, monkeypatch, make_document):
     """_on_save / _on_load drive through monkeypatched dialogs (round-trip).
 
     ``bind_undo_stack`` is called with a real ``document_getter`` (matching
@@ -430,7 +410,6 @@ def test_timelapse_save_load_handlers(
     controls.bind_undo_stack(
         stack, document_getter=lambda: document, document_id=id(document)
     )
-    unbind_stack_at_teardown(controls)
     controls._record_button.setChecked(True)
     stack.push(_Noop())
     target = str(tmp_path / "c.pixtimelapse")
@@ -478,9 +457,7 @@ def test_timelapse_load_error_surfaces(qtbot, tmp_path, monkeypatch):
     assert calls
 
 
-def test_timelapse_frame_budget_exceeded_stops_recording(
-    qtbot, monkeypatch, unbind_stack_at_teardown
-):
+def test_timelapse_frame_budget_exceeded_stops_recording(qtbot, monkeypatch):
     """A record_frame budget error stops recording and surfaces a notice."""
     from PySide6.QtGui import QUndoCommand, QUndoStack
 
@@ -500,19 +477,23 @@ def test_timelapse_frame_budget_exceeded_stops_recording(
     qtbot.addWidget(controls)
     stack = QUndoStack()
     controls.bind_undo_stack(stack)
-    unbind_stack_at_teardown(controls)
     controls._record_button.setChecked(True)
     monkeypatch.setattr(tl_module, "record_frame", _boom)
     calls: list = []
+    # Record the notice's text, never the call's first argument: that is the
+    # widget itself (``QMessageBox.warning(self, ...)``), and a list holding it
+    # would keep the widget's Python wrapper alive past the test, so the release
+    # order this test exists to cover (stack dropped, then widget) would never
+    # happen inside it (measured on the base before the widget was hardened).
     monkeypatch.setattr(
-        QMessageBox, "warning", staticmethod(lambda *a, **k: calls.append(a))
+        QMessageBox, "warning", staticmethod(lambda *a, **k: calls.append(a[1:]))
     )
     stack.push(_Noop())
     assert controls.is_recording() is False
     assert calls
 
 
-def test_timelapse_rebind_disconnects_previous_stack(qtbot, unbind_stack_at_teardown):
+def test_timelapse_rebind_disconnects_previous_stack(qtbot):
     """bind_undo_stack twice disconnects the previous stack (no double-record)."""
     from PySide6.QtGui import QUndoCommand, QUndoStack
 
@@ -529,7 +510,6 @@ def test_timelapse_rebind_disconnects_previous_stack(qtbot, unbind_stack_at_tear
     second = QUndoStack()
     controls.bind_undo_stack(first)
     controls.bind_undo_stack(second)  # disconnect branch on the first
-    unbind_stack_at_teardown(controls)
     controls._record_button.setChecked(True)
     first.push(_Noop())  # the old stack is disconnected -> no frame
     assert controls.frame_count() == 0

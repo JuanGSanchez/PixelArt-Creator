@@ -34,7 +34,7 @@ from pixelart_creator.logic.animation import (
     validate_tag_range,
 )
 from pixelart_creator.logic.blend import BlendMode, composite_stack
-from pixelart_creator.logic.color import ColorError, from_hex
+from pixelart_creator.logic.color import RGBA, TRANSPARENT, ColorError, from_hex
 from pixelart_creator.logic.constants import (
     DEFAULT_DOCUMENT_PPI,
     DEFAULT_FRAME_DURATION_MS,
@@ -42,6 +42,7 @@ from pixelart_creator.logic.constants import (
     MAX_FRAMES,
     MAX_GROUP_NESTING_DEPTH,
     MAX_LAYERS_PER_FRAME,
+    MAX_PALETTE_SIZE,
 )
 from pixelart_creator.logic.edit_trace import (
     EditTrace,
@@ -63,6 +64,7 @@ from pixelart_creator.logic.tileset import Tileset
 __all__ = [
     "DEFAULT_FRAME_DURATION_MS",
     "DocumentError",
+    "FrameLastLeafError",
     "Layer",
     "LayerGroup",
     "LayerNode",
@@ -74,6 +76,7 @@ __all__ = [
     "Tileset",
     "Tilemap",
     "iter_layers",
+    "iter_masked_nodes",
 ]
 
 #: Address of a node in a frame tree: a top-level index, or a path of indices
@@ -84,6 +87,10 @@ LayerRef = Union[int, Sequence[int]]
 
 class DocumentError(ValueError):
     """Raised on an invalid document structure or operation."""
+
+
+class FrameLastLeafError(DocumentError):
+    """Raised when an edit would leave a frame with no layer that is not a group."""
 
 
 class _TracedCommand(FunctionCommand):
@@ -283,7 +290,12 @@ class LayerGroup:
         #: NEVER serialised — ``data/project_io.py`` lists persisted fields
         #: explicitly and does not touch it; a fresh/loaded group starts
         #: uncached. Invalidated up the ancestor chain on any mutating op.
-        self._composite_cache: Optional[Tuple[Tuple[int, int, int, int], Any]] = None
+        #: A stored picture without a rectangle, ``(None, ndarray)``, is old:
+        #: it matches no region and is held until the next composite of the
+        #: group replaces it (``Document.mark_caches_stale``).
+        self._composite_cache: Optional[
+            Tuple[Optional[Tuple[int, int, int, int]], Any]
+        ] = None
 
     @property
     def opacity(self) -> float:
@@ -331,6 +343,22 @@ def iter_layers(nodes: Sequence["LayerNode"]) -> "List[Layer]":
 _iter_layers = iter_layers
 
 
+def iter_masked_nodes(nodes: Sequence["LayerNode"]) -> "List[LayerNode]":
+    """Depth-first list of every node under ``nodes`` that carries a mask.
+
+    Covers :class:`Layer` leaves and :class:`LayerGroup` nodes at every depth;
+    a group comes before the nodes inside it. Every whole-document geometry
+    change must apply to each returned node's ``mask``.
+    """
+    out: List[LayerNode] = []
+    for node in nodes:
+        if node.mask is not None:
+            out.append(node)
+        if isinstance(node, LayerGroup):
+            out.extend(iter_masked_nodes(node.children))
+    return out
+
+
 def _group_depth(node: "LayerNode") -> int:
     """Nesting depth of ``node``: ``0`` for a leaf, ``1 + max child depth``."""
     if isinstance(node, LayerGroup):
@@ -376,6 +404,21 @@ def _invalidate_all_caches(nodes: Sequence["LayerNode"]) -> None:
         if isinstance(node, LayerGroup):
             node._composite_cache = None
             _invalidate_all_caches(node.children)
+
+
+def _mark_stale(group: "LayerGroup") -> None:
+    """Take the rectangle from a group's stored picture and keep the array."""
+    cache = group._composite_cache
+    if cache is not None:
+        group._composite_cache = (None, cache[1])
+
+
+def _mark_all_stale(nodes: Sequence["LayerNode"]) -> None:
+    """Mark every group cache in a subtree as old."""
+    for node in nodes:
+        if isinstance(node, LayerGroup):
+            _mark_stale(node)
+            _mark_all_stale(node.children)
 
 
 class Frame:
@@ -534,17 +577,25 @@ class Document:
             raise DocumentError(f"frame index {frame_index} out of range")
         return self.frames[frame_index]
 
-    def _ensure_layer_removable(self, frame: Frame) -> None:
-        """Raise unless ``frame`` has more than one top-level layer.
+    def _ensure_layer_removable(self, frame: Frame, node: "LayerNode") -> None:
+        """Raise unless ``frame`` keeps a layer that is not a group without ``node``.
 
-        The single owner of the "never remove a frame's last layer" invariant
-        (CF-89 / D-25): both the raw mutator (:meth:`remove_layer`) and the
-        reversible factory (:meth:`make_remove_layer_command`) call this one
-        check, so a change to the rule cannot go caught by only one of their
-        test suites.
+        Counts the :class:`Layer` leaves at every depth; a group, empty or not,
+        counts only for the leaves it holds. The single owner of the "never
+        remove a frame's last layer" invariant (CF-89 / D-25): the raw mutator
+        (:meth:`remove_layer`), the reversible factory
+        (:meth:`make_remove_layer_command`) and the cel move
+        (:meth:`make_move_cel_command`) call this one check.
+
+        Args:
+            frame: The frame the edit takes ``node`` out of.
+            node: The layer or group leaving the frame, at any depth.
+
+        Raises:
+            FrameLastLeafError: If no leaf would remain in ``frame``.
         """
-        if len(frame.layers) <= 1:
-            raise DocumentError("cannot remove the last layer of a frame")
+        if len(iter_layers(frame.layers)) <= len(iter_layers([node])):
+            raise FrameLastLeafError("cannot remove the last layer of a frame")
 
     def _ensure_frame_removable(self) -> None:
         """Raise unless the document has more than one frame.
@@ -566,11 +617,17 @@ class Document:
         return layer
 
     def remove_layer(self, layer_index: int, *, frame_index: int = 0) -> "LayerNode":
-        """Remove and return a top-level node; refuses to remove the last one."""
+        """Remove and return a top-level node.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``layer_index`` is out of range.
+            FrameLastLeafError: If the frame would keep no layer that is not a
+                group.
+        """
         frame = self._check_frame(frame_index)
-        self._ensure_layer_removable(frame)
         if not 0 <= layer_index < len(frame.layers):
             raise DocumentError(f"layer index {layer_index} out of range")
+        self._ensure_layer_removable(frame, frame.layers[layer_index])
         return frame.layers.pop(layer_index)
 
     def move_layer(
@@ -1007,16 +1064,21 @@ class Document:
     def resize_canvas(
         self, new_width: int, new_height: int, *, offset_x: int = 0, offset_y: int = 0
     ) -> None:
-        """Resize every layer buffer in every frame (non-destructive crop/pad)."""
+        """Resize every layer buffer and every mask in every frame.
+
+        A non-destructive crop/pad. Group masks at every depth get the same
+        anchor and fill as layer masks.
+        """
         for frame in self.frames:
             for layer in _iter_layers(frame.layers):
                 layer.buffer = layer.buffer.resize(
                     new_width, new_height, offset_x=offset_x, offset_y=offset_y
                 )
-                if layer.mask is not None:
-                    layer.mask = layer.mask.resize(
-                        new_width, new_height, offset_x=offset_x, offset_y=offset_y
-                    )
+            for node in iter_masked_nodes(frame.layers):
+                assert node.mask is not None
+                node.mask = node.mask.resize(
+                    new_width, new_height, offset_x=offset_x, offset_y=offset_y
+                )
             _invalidate_all_caches(frame.layers)
         self.width = new_width
         self.height = new_height
@@ -1135,6 +1197,40 @@ class Document:
         _clear_caches(self._chain_for_container(frame, container))
         if isinstance(node, LayerGroup):
             node._composite_cache = None
+
+    def mark_caches_stale(
+        self, ref: Optional[LayerRef] = None, *, frame_index: int = 0
+    ) -> None:
+        """Mark cached group composites old without freeing them.
+
+        Reaches the same groups as :meth:`invalidate_caches`, but each stored
+        picture keeps its array and loses its rectangle, so no composite can
+        match it; the next composite of the group replaces it. With a ``ref``
+        only the path to it is walked. ``ref=None`` marks every group cache in
+        the frame.
+
+        Use this method on paths that must stay within the frame budget, where
+        freeing large arrays costs too much; use :meth:`invalidate_caches`
+        elsewhere.
+
+        Args:
+            ref: A node as a top-level index or a path of indices, or ``None``.
+            frame_index: The frame that holds the node.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``ref`` addresses nothing.
+        """
+        frame = self._check_frame(frame_index)
+        if ref is None:
+            _mark_all_stale(frame.layers)
+            return
+        self._resolve(frame, ref)
+        nodes = frame.layers
+        for index in [ref] if isinstance(ref, int) else ref:
+            node = nodes[index]
+            if isinstance(node, LayerGroup):
+                _mark_stale(node)
+                nodes = node.children
 
     # -- reversible attribute ops (return a history.Command) --------------
 
@@ -1344,13 +1440,16 @@ class Document:
     ) -> Command:
         """Build a command removing a node, restorable at its exact position.
 
-        Implements LOGIC-009; refuses to remove the last remaining top-level
-        node.
+        Implements LOGIC-009 for a layer or a group at any depth.
+
+        Raises:
+            DocumentError: If ``frame_index`` or ``ref`` is invalid.
+            FrameLastLeafError: If the frame would keep no layer that is not a
+                group.
         """
         frame = self._check_frame(frame_index)
         container, index, node = self._resolve(frame, ref)
-        if container is frame.layers:
-            self._ensure_layer_removable(frame)
+        self._ensure_layer_removable(frame, node)
 
         def _do() -> None:
             _remove_by_identity(container, node)
@@ -1453,6 +1552,8 @@ class Document:
         Implements LOGIC-011. All ``refs`` must be top-level nodes of the
         frame. The group is inserted
         at the lowest selected index; children keep their relative order.
+        The group takes its stable ``layer_id`` here, when the command is
+        built, and keeps it across undo and redo.
 
         Raises:
             DocumentError: On an empty / non-top-level / out-of-range selection,
@@ -1475,6 +1576,7 @@ class Document:
             raise DocumentError(
                 f"group exceeds MAX_GROUP_NESTING_DEPTH ({MAX_GROUP_NESTING_DEPTH})"
             )
+        group.layer_id = self._mint_id()
         insert_at = indices[0]
 
         def _do() -> None:
@@ -1553,14 +1655,14 @@ class Document:
         Raises:
             DocumentError: If either frame index is out of range, the source
                 cell is empty, either endpoint node is a
-                :class:`LayerGroup` (a cel is a leaf drawing), the move would
-                leave the source frame with no top-level node at all (the
-                shipped "never remove a frame's last layer" invariant,
-                CF-89/D-25, applies to this removal exactly as it does to
-                ``make_remove_layer_command``), the drop is onto the cel's
-                own cell (refused totally, a no-op the caller must not
-                push), or an empty destination would exceed
+                :class:`LayerGroup` (a cel is a leaf drawing), the drop is
+                onto the cel's own cell (refused totally, a no-op the caller
+                must not push), or an empty destination would exceed
                 ``MAX_LAYERS_PER_FRAME``.
+            FrameLastLeafError: If the move would leave the source frame with
+                no layer that is not a group (the CF-89/D-25 invariant applies
+                to this removal exactly as it does to
+                ``make_remove_layer_command``).
         """
         if source_frame_index == dest_frame_index and source_track_id == dest_track_id:
             raise DocumentError("cannot move a cel onto its own cell")
@@ -1574,8 +1676,9 @@ class Document:
         src_container, src_index, node = found
         if isinstance(node, LayerGroup):
             raise DocumentError("cel move operates on a leaf drawing, not a group")
-        if src_container is src_frame.layers:
-            self._ensure_layer_removable(src_frame)
+        # A move within one frame takes no layer out of it.
+        if src_frame is not dst_frame:
+            self._ensure_layer_removable(src_frame, node)
 
         dst_found = _find_by_track_id(dst_frame.layers, dest_track_id)
         prior: Optional["LayerNode"]
@@ -1845,52 +1948,77 @@ class Document:
         never observe a mixed-mode state (D1/D2). Pixel conversion is delegated to
         :func:`pixelart_creator.logic.palette_ops.to_indexed`.
 
-        Per frame (enforcing the invariant *INDEXED frame = exactly one indexed
-        layer*):
+        Every frame, one with a single layer too, is first flattened with
+        :func:`pixelart_creator.logic.blend.composite_stack`, the function the
+        canvas uses, so visibility, opacity, masks and smart sources are part of
+        what is indexed (ADR-0077). Frames are flattened and indexed one at a
+        time, so no more than one flattened frame is held, however many frames
+        there are.
 
-        - a **single leaf layer** is indexed in place (its buffer only), preserving
-          its pixels exactly;
-        - a **multi-layer / grouped** frame is **flattened** with
-          :func:`pixelart_creator.logic.blend.composite_stack` to one RGBA buffer,
-          then that flat buffer is indexed (D4 flatten-then-index).
+        An alpha-0 pixel takes an alpha-0 entry and every other pixel an entry
+        whose alpha is above 0 (REQ-P3-LOGIC-018, -019). One palette decision
+        serves all frames. If ``palette`` has no alpha-0 entry and has room, the
+        frames are indexed against a copy with one added at its end, which
+        changes no visible pixel's index; that entry is kept for ``palette``
+        only if some frame has an alpha-0 pixel.
 
         The result replaces each frame's whole ``layers`` list with a single
-        :class:`Layer`. ``execute`` snapshots each ``frame.layers`` list reference
-        and the prior ``Document.mode`` and swaps the lists wholesale — the original
-        nodes are **never mutated** — so ``undo`` restores the full original tree
-        (multi-layer RGBA, groups/masks/opacity/blend/references intact) exactly and
-        ``apply ∘ undo = identity`` (REQ-P3-LOGIC-017). Returned **unapplied** for
-        ``ui/commands.py`` to wrap as one ``QUndoCommand``.
+        :class:`Layer` that keeps only the name of the frame's top node; its
+        other attributes are the defaults, their effect being in its pixels
+        already. ``execute`` swaps the lists, the mode and the entries of
+        ``palette`` (in place, so it stays the same object). The original nodes
+        are **never mutated**, so ``undo`` restores the full tree, the mode and
+        the palette exactly and ``apply ∘ undo = identity``
+        (REQ-P3-LOGIC-017, -021). Returned **unapplied** for ``ui/commands.py``
+        to wrap as one ``QUndoCommand``; building it changes nothing.
+
+        Args:
+            palette: The palette to index against — the document's own.
+            metric: The colour distance, as for
+                :func:`pixelart_creator.logic.palette_ops.to_indexed`.
 
         Raises:
             DocumentError: If the document is not currently RGBA.
-            IndexedModeError: If a source buffer is not RGBA or ``metric`` is
-                unknown.
-            PaletteError: If ``palette`` is empty.
+            TransparencyError: If the palette cannot keep the transparency rule;
+                its ``reason`` says why
+                (:class:`pixelart_creator.logic.palette_ops.TransparencyError`).
+            IndexedModeError: If ``metric`` is unknown.
         """
         if self.mode is not ColorMode.RGBA:
             raise DocumentError(
                 "convert-to-indexed requires an RGBA document, "
                 f"got {self.mode.value}"
             )
-        # Eager conversion so an invalid palette / metric / buffer raises at build
-        # time (mirrors the module's build-time validation pattern).
+        # Eager conversion so a refusal or an unknown metric raises at build time
+        # (mirrors the module's build-time validation pattern).
+        colors = palette.colors()
+        added: Optional[int] = None
+        if len(colors) < MAX_PALETTE_SIZE and all(color[3] for color in colors):
+            added = len(colors)
+        target = Palette(colors if added is None else colors + [TRANSPARENT])
+        added_used = False
         new_frame_layers: List[List["LayerNode"]] = []
         for frame in self.frames:
-            nodes = frame.layers
-            if len(nodes) == 1 and isinstance(nodes[0], Layer):
-                source = nodes[0]
-                indexed = palette_ops.to_indexed(source.buffer, palette, metric=metric)
-                name = source.name
-            else:
-                flat = composite_stack(nodes, self.width, self.height)
-                indexed = palette_ops.to_indexed(flat, palette, metric=metric)
-                name = nodes[-1].name if nodes else "Layer"
+            # The flattened frame is deliberately given no name here: it is freed
+            # when to_indexed returns, before the next frame is flattened.
+            indexed = palette_ops.to_indexed(
+                composite_stack(frame.layers, self.width, self.height),
+                target,
+                metric=metric,
+            )
+            # Only an alpha-0 pixel can have taken the added entry.
+            if added is not None and not added_used:
+                added_used = bool((indexed.data == added).any())
+            name = frame.layers[-1].name if frame.layers else "Layer"
             new_frame_layers.append([Layer(indexed, name)])
         for layers in new_frame_layers:
             self._assign_ids(layers)
         return self._make_mode_command(
-            new_frame_layers, ColorMode.INDEXED, "convert to indexed"
+            new_frame_layers,
+            ColorMode.INDEXED,
+            "convert to indexed",
+            palette,
+            colors + [TRANSPARENT] if added_used else colors,
         )
 
     def make_convert_to_rgba_command(self, palette: Palette) -> Command:
@@ -1901,9 +2029,9 @@ class Document:
         :func:`pixelart_creator.logic.palette_ops.to_rgba`, and ``Document.mode``
         flips to :data:`ColorMode.RGBA` in the same
         :class:`~pixelart_creator.logic.history.FunctionCommand`. ``undo`` restores
-        the indexed single-layer lists and ``mode = INDEXED`` exactly (list
-        references swapped wholesale, originals never mutated). Returned
-        **unapplied**.
+        the indexed single-layer lists, ``mode = INDEXED`` and the entries of
+        ``palette`` exactly (list references swapped wholesale, originals never
+        mutated; REQ-P3-LOGIC-021). Returned **unapplied**.
 
         Raises:
             DocumentError: If the document is not currently indexed.
@@ -1924,7 +2052,11 @@ class Document:
         for layers in new_frame_layers:
             self._assign_ids(layers)
         return self._make_mode_command(
-            new_frame_layers, ColorMode.RGBA, "convert to RGBA"
+            new_frame_layers,
+            ColorMode.RGBA,
+            "convert to RGBA",
+            palette,
+            palette.colors(),
         )
 
     def _make_mode_command(
@@ -1932,30 +2064,88 @@ class Document:
         new_frame_layers: List[List["LayerNode"]],
         new_mode: ColorMode,
         label: str,
+        palette: Palette,
+        new_colors: List[RGBA],
     ) -> Command:
         """Assemble the reversible whole-document mode swap (ADR-0008 D3/D4).
 
-        Snapshots each frame's current ``layers`` list reference and the prior
-        ``Document.mode``; on ``execute`` swaps in ``new_frame_layers`` and sets
-        ``new_mode``; on ``undo`` restores the saved lists and mode. Group caches
+        Snapshots each frame's current ``layers`` list reference, the prior
+        ``Document.mode`` and the entries of ``palette``; on ``execute`` swaps in
+        ``new_frame_layers``, sets ``new_mode`` and puts ``new_colors`` into
+        ``palette``; on ``undo`` restores all three. The palette is changed in
+        place (:meth:`~pixelart_creator.logic.palette.Palette.replace`), so
+        holders of the object see the change (ADR-0077). Group caches
         are dropped on **both** directions since the whole tree is replaced (D4).
         """
         saved_frame_layers = [frame.layers for frame in self.frames]
         saved_mode = self.mode
+        saved_colors = palette.colors()
         frames = self.frames
 
         def _do() -> None:
             for frame, new_layers in zip(frames, new_frame_layers):
                 frame.layers = new_layers
             self.mode = new_mode
+            palette.replace(new_colors)
 
         def _undo() -> None:
             for frame, old_layers in zip(frames, saved_frame_layers):
                 frame.layers = old_layers
                 _invalidate_all_caches(frame.layers)
             self.mode = saved_mode
+            palette.replace(saved_colors)
 
         return FunctionCommand(_do, _undo, label=label)
+
+    # -- whole-document exchange and size ---------------------------------
+
+    def exchange_state(self, other: "Document") -> None:
+        """Exchange the whole content of this document and ``other``.
+
+        Every attribute changes place, the colour mode, the palette object and
+        the layer-id counter included, except ``prefs``: a preference is not
+        document content and stays where it is. Only references move; no
+        object is copied or changed. The operation is its own inverse, so a
+        second call gives both documents back exactly what they held.
+
+        Args:
+            other: The document to exchange content with.
+        """
+        for name in Document.__slots__:
+            if name == "prefs":
+                continue
+            mine = getattr(self, name)
+            setattr(self, name, getattr(other, name))
+            setattr(other, name, mine)
+
+    def content_bytes(self) -> int:
+        """Return the bytes of the pixel and cell data the document holds.
+
+        Counted: the own pixels of every layer in every frame, every layer and
+        group mask at any depth, and every stored tilemap block, displayed and
+        logical, each block whole. Not counted: tileset images, the source a
+        smart layer mirrors and cached group composites. Nothing is copied or
+        changed.
+
+        Returns:
+            The total in bytes, uncompressed.
+        """
+        total = 0
+        for frame in self.frames:
+            total += sum(
+                layer.buffer.data.nbytes for layer in iter_layers(frame.layers)
+            )
+            for node in iter_masked_nodes(frame.layers):
+                assert node.mask is not None
+                total += node.mask.data.nbytes
+        for tilemap in self.tilemaps:
+            for tile_layer in tilemap.layers:
+                for chunks in (
+                    tile_layer._display_chunk_items(),
+                    tile_layer._logical_chunk_items(),
+                ):
+                    total += sum(chunk.nbytes for _key, chunk in chunks)
+        return total
 
     def __repr__(self) -> str:
         """Return a debug representation of the document's geometry and frames."""

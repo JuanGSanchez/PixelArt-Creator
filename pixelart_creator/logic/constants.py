@@ -230,6 +230,20 @@ MAX_GROUP_NESTING_DEPTH: int = 8
 """Defensive cap on layer-group nesting depth (Article VII; CL-6 — generous for
 pixel-art work) (plan §8; spec REQ-P4-LOGIC-011/015; SC-L011-3)."""
 
+# --- JSON file nesting (Article II single-source) --------------------------------
+
+MAX_JSON_NESTING_DEPTH: int = 24
+"""Largest number of ``[`` and ``{`` that may be open at once in a project,
+timelapse recording, macro, Tiled map or plugin manifest file, the same to
+create, save and open (Article VII; REQ-PSI-DATA-009; source: ADR-0080).
+
+24 is the deepest file the product itself writes. In a project a top-level layer
+or group sits at level 5, each of the 8 nested groups allowed adds 2 and that
+layer's mask adds 1, which gives 22; a timelapse recording holds a whole project
+body two levels further in, which gives 24. The figure is stated, not derived
+from :data:`MAX_GROUP_NESTING_DEPTH`, so that it cannot move unnoticed: a change
+that makes the product write a deeper file raises it in the same change."""
+
 # --- FU-15 compositor performance-gate tuning (Article II single-source) ---------
 # Ceiling for the region-recomposite CI perf gate. Consumed by
 # scripts/perf_profile.py --composite and .github/workflows/ci.yml.
@@ -1763,3 +1777,40 @@ NUMBER_UNIT_SEPARATORS: tuple[int, ...] = (0x0020, NO_BREAK_SPACE, 0x202F)
 """Code points Qt's data-size text may put between a number and its unit, which
 ``with_unit_space`` replaces: U+0020 SPACE, U+00A0 NO-BREAK SPACE and U+202F
 NARROW NO-BREAK SPACE, the three that scenario SC-L10N-UI-015-3 names."""
+
+# --- Colour-mode checkpoints and jumps (ADR-0054) -----------------------------
+
+MAX_CHECKPOINT_STORE_BYTES: int = MAX_CANVAS_WIDTH * MAX_CANVAS_HEIGHT * 4
+"""Most bytes the stored checkpoints of one document take: one full-size RGBA
+layer, 132,710,400 bytes (REQ-P6-LOGIC-034; ADR-0054 D2)."""
+
+CHECKPOINT_SNAPSHOT_BYTES_UPPER_BOUND: int = 421_695
+"""Upper bound on one complete document snapshot, bytes, used only to derive
+:data:`MAX_CHECKPOINTS_PER_DOCUMENT`.
+
+Source: ``specs/phase-9-timelapse-replay/plan.md``, lines 733-737: the whole
+payload of the campaign's P1 point (1280x720, 64 frames), so it holds more than
+one snapshot. The campaign never measured one standalone snapshot. A later
+recording gives 284 checkpoints by the same rule (section 11.5 there). The byte
+limit holds whatever this figure is."""
+
+MAX_CHECKPOINTS_PER_DOCUMENT: int = max(
+    1, MAX_CHECKPOINT_STORE_BYTES // CHECKPOINT_SNAPSHOT_BYTES_UPPER_BOUND
+)
+"""Most listed checkpoints of one document: the byte limit divided by the
+snapshot bound, 314 (REQ-P6-LOGIC-034; ADR-0054 D2)."""
+
+MAX_KEPT_JUMP_BYTES: int = MAX_CANVAS_WIDTH * MAX_CANVAS_HEIGHT * 4
+"""Most bytes the jumps kept in the undo history take together, beyond the
+:data:`MIN_KEPT_JUMPS` that always stay (REQ-P6-LOGIC-035; ADR-0054 D5). It has
+the value of :data:`MAX_CHECKPOINT_STORE_BYTES` and is a separate limit: neither
+counts what the other holds."""
+
+MIN_KEPT_JUMPS: int = 2
+"""Newest jumps that the undo history keeps whatever their size
+(REQ-P6-LOGIC-035; ADR-0054 D5)."""
+
+# While a gesture is held and a job waits, the window looks this often, in
+# milliseconds, whether the button is really still down. A design choice, not a
+# measurement (REQ-P1-UI-027; plan §7.6 of phase-1-ui-canvas).
+GESTURE_RELEASE_CHECK_MS: int = 100

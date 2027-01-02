@@ -131,29 +131,47 @@ def make_save_job(port: CloudPort, project_id: str, document: Document) -> Calla
     return job
 
 
-def make_open_job(port: CloudPort, project_id: str, version_id: str) -> Callable:
+def make_open_job(
+    port: CloudPort,
+    project_id: str,
+    version_id: str,
+    *,
+    removed_group_masks: Optional[list[str]] = None,
+) -> Callable:
     """Build a job that fetches a version's bytes and defensively decodes them.
 
     ``get`` returns untrusted bytes; ``deserialize_project`` validates them through
     the shipped defensive PIO-1 path (size cap + typed/bounds checks; malformed →
     ``CloudDataError``; never ``eval``/``exec`` — REQ-P10-DATA-006). Returns the
     reconstructed Qt-free :class:`~pixelart_creator.logic.document.Document`.
+
+    A group mask that does not fit the canvas is left out of the document. The
+    job adds that group's name to ``removed_group_masks``, when a list is given;
+    the caller reads it only after the job has succeeded.
     """
 
     def job(_cancel: threading.Event) -> object:
         blob = port.get(project_id, version_id)
-        return deserialize_project(blob)
+        return deserialize_project(blob, removed_group_masks=removed_group_masks)
 
     return job
 
 
-def make_latest_open_job(port: CloudPort, project_id: str) -> Callable:
-    """Build a job that opens the *latest* version of ``project_id`` (defensive)."""
+def make_latest_open_job(
+    port: CloudPort,
+    project_id: str,
+    *,
+    removed_group_masks: Optional[list[str]] = None,
+) -> Callable:
+    """Build a job that opens the *latest* version of ``project_id`` (defensive).
+
+    ``removed_group_masks`` is filled as :func:`make_open_job` fills it.
+    """
 
     def job(_cancel: threading.Event) -> object:
         latest = port.latest(project_id)
         blob = port.get(project_id, latest.version_id)
-        return deserialize_project(blob)
+        return deserialize_project(blob, removed_group_masks=removed_group_masks)
 
     return job
 
@@ -167,17 +185,31 @@ def make_list_versions_job(port: CloudPort, project_id: str) -> Callable:
     return job
 
 
-def make_restore_job(port: CloudPort, project_id: str, version_id: str) -> Callable:
+def make_restore_job(
+    port: CloudPort,
+    project_id: str,
+    version_id: str,
+    *,
+    removed_group_masks: Optional[list[str]] = None,
+) -> Callable:
     """Build a job that fetches + defensively decodes a specific prior version.
 
-    Identical decode discipline to :func:`make_open_job`; the caller (GUI thread)
-    opens the reconstructed document into a *new* tab so the current unsaved state
-    is never clobbered (REQ-P10-UI-002 / REQ-P10-DATA-004 semantics).
+    Identical decode discipline to :func:`make_open_job`, ``removed_group_masks``
+    included; the caller (GUI thread) opens the reconstructed document into a *new*
+    tab so the current unsaved state is never clobbered (REQ-P10-UI-002 /
+    REQ-P10-DATA-004 semantics).
     """
-    return make_open_job(port, project_id, version_id)
+    return make_open_job(
+        port, project_id, version_id, removed_group_masks=removed_group_masks
+    )
 
 
-def make_recover_job(port: CloudPort, project_id: str) -> Callable:
+def make_recover_job(
+    port: CloudPort,
+    project_id: str,
+    *,
+    removed_group_masks: Optional[list[str]] = None,
+) -> Callable:
     """Build a job that reads + defensively decodes the RECOVERY-SLOT blob.
 
     The autosaved working copy lives in the recovery slot, not the version
@@ -188,6 +220,7 @@ def make_recover_job(port: CloudPort, project_id: str) -> Callable:
     checks; never ``eval``/``exec`` — REQ-P10-DATA-006). An empty slot at job time
     surfaces as a ``CloudDataError`` through the standard error→dialog path. The
     caller opens the reconstructed document into a NEW tab (REQ-P10-UI-003).
+    ``removed_group_masks`` is filled as :func:`make_open_job` fills it.
     """
 
     def job(_cancel: threading.Event) -> object:
@@ -196,7 +229,7 @@ def make_recover_job(port: CloudPort, project_id: str) -> Callable:
             raise CloudDataError(
                 f"no recovery slot to restore for project {project_id!r}"
             )
-        return deserialize_project(blob)
+        return deserialize_project(blob, removed_group_masks=removed_group_masks)
 
     return job
 

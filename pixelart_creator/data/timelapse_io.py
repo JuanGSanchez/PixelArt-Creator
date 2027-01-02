@@ -32,6 +32,12 @@ Playability is **computed, never a stored field** (REQ-P9-DATA-003): this
 module records completeness and fingerprint validity; whether a given session
 is playable is a caller (``ui/``) decision.
 
+**One nesting limit (REQ-PSI-DATA-009; ADR-0080).** Both forms are read and
+written through ``data/json_text.py``. A file that is not UTF-8, is nested
+deeper than the limit, holds an over-long integer or is not JSON is refused as
+:class:`TimelapseIOError`; a recording that would be written past the limit is
+not saved.
+
 **Schema 3 — stable frame identity (Q-21, REQ-P9-DATA-005; DEP-12e; plan
 §10.3), also additive.** ``TIMELAPSE_IDENTITY_SCHEMA_VERSION`` (``"3"``) is a
 new wire version, not a reshaped ``"2"``: schema 2 has never shipped, but two
@@ -78,6 +84,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, Set, Union
 
+from pixelart_creator.data.json_text import JsonTextError, encode_json, read_json_file
 from pixelart_creator.data.project_io import ProjectIOError
 from pixelart_creator.data.snapshot_store import BLOB_KEYS
 from pixelart_creator.logic.constants import (
@@ -86,6 +93,7 @@ from pixelart_creator.logic.constants import (
     TIMELAPSE_PAYLOAD_MAX_BYTES,
 )
 from pixelart_creator.logic.content_hash import (
+    ContentHashError,
     canonical_json_bytes,
     content_hash,
     is_valid_hash,
@@ -201,13 +209,35 @@ def serialize(session: TimelapseSession) -> Dict[str, Any]:
     }
 
 
+def _write(target: Path, payload: Dict[str, Any]) -> None:
+    """Write ``payload`` to ``target``; nothing is written if it is refused."""
+    try:
+        text = encode_json(payload)
+    except JsonTextError as exc:
+        raise TimelapseIOError(f"cannot write {target}: {exc}") from exc
+    target.write_text(text, encoding="utf-8")
+
+
+def _read(target: Path) -> Any:
+    """Return the parsed content of ``target``, or raise :class:`TimelapseIOError`."""
+    try:
+        return read_json_file(target)
+    except (OSError, JsonTextError) as exc:
+        raise TimelapseIOError(f"cannot read {target}: {exc}") from exc
+
+
 def save_session(session: TimelapseSession, path: Union[str, Path]) -> Path:
-    """Serialise ``session`` and write it to ``path`` (adds ``.pixtimelapse``)."""
+    """Serialise ``session`` and write it to ``path`` (adds ``.pixtimelapse``).
+
+    Raises:
+        TimelapseIOError: If ``session`` cannot be serialised or the file would
+            be nested past the limit; nothing is written.
+        OSError: If the file cannot be written.
+    """
     target = Path(path)
     if target.suffix != FILE_SUFFIX:
         target = target.with_suffix(FILE_SUFFIX)
-    payload = serialize(session)
-    target.write_text(json.dumps(payload), encoding="utf-8")
+    _write(target, serialize(session))
     return target
 
 
@@ -254,17 +284,13 @@ def deserialize(payload: Dict[str, Any]) -> TimelapseSession:
 
 
 def load_session(path: Union[str, Path]) -> TimelapseSession:
-    """Read and validate a ``.pixtimelapse`` manifest into a session."""
-    target = Path(path)
-    try:
-        text = target.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise TimelapseIOError(f"cannot read {target}: {exc}") from exc
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise TimelapseIOError(f"{target} is not valid JSON: {exc}") from exc
-    return deserialize(payload)
+    """Read and validate a ``.pixtimelapse`` manifest into a session.
+
+    Raises:
+        TimelapseIOError: If the file cannot be read or decoded, is nested past
+            the limit, or is not a valid manifest.
+    """
+    return deserialize(_read(Path(path)))
 
 
 # --------------------------------------------------------------------------- #
@@ -343,7 +369,9 @@ def serialize_payload(
     :data:`TIMELAPSE_PAYLOAD_MAX_BYTES` (plan §9.2).
 
     Raises:
-        TimelapseIOError: If ``session`` is not a :class:`TimelapseSession`,
+        TimelapseIOError: If a snapshot is nested too deeply to be
+            fingerprinted or measured, ``session`` is not a
+            :class:`TimelapseSession`,
             ``session.schema_version`` is not
             :data:`~pixelart_creator.logic.timelapse.TIMELAPSE_IDENTITY_SCHEMA_VERSION`,
             ``session.recording_id`` is not a non-empty ``str``, a frame
@@ -394,7 +422,12 @@ def serialize_payload(
             isinstance(body, dict), f"snapshot {snapshot_id!r} must be a JSON object"
         )
         stamped = dict(body)
-        stamped[_FINGERPRINT_KEY] = _snapshot_fingerprint(body)
+        try:
+            stamped[_FINGERPRINT_KEY] = _snapshot_fingerprint(body)
+        except RecursionError as exc:
+            raise TimelapseIOError(
+                f"snapshot {snapshot_id!r} is nested too deeply"
+            ) from exc
         snapshots_out[snapshot_id] = stamped
     payload: Dict[str, Any] = {
         "format": FORMAT_NAME,
@@ -404,7 +437,10 @@ def serialize_payload(
         "snapshots": snapshots_out,
         "blobs": dict(blobs),
     }
-    _require_payload_size(payload)
+    try:
+        _require_payload_size(payload)
+    except RecursionError as exc:
+        raise TimelapseIOError("the recording is nested too deeply") from exc
     return payload
 
 
@@ -418,12 +454,17 @@ def save_session_payload(
 
     Refuses (raises, writes nothing) rather than truncates a too-large payload
     (REQ-P9-DATA-004).
+
+    Raises:
+        TimelapseIOError: If the payload cannot be serialised or the file would
+            be nested past the limit.
+        TimelapsePayloadTooLargeError: If the payload is over the size bound.
+        OSError: If the file cannot be written.
     """
     target = Path(path)
     if target.suffix != FILE_SUFFIX:
         target = target.with_suffix(FILE_SUFFIX)
-    payload = serialize_payload(session, snapshots, blobs)
-    target.write_text(json.dumps(payload), encoding="utf-8")
+    _write(target, serialize_payload(session, snapshots, blobs))
     return target
 
 
@@ -507,7 +548,13 @@ def deserialize_payload(payload: Dict[str, Any]) -> TimelapsePayload:
         )
         declared = body[_FINGERPRINT_KEY]
         stripped = {k: v for k, v in body.items() if k != _FINGERPRINT_KEY}
-        actual = _snapshot_fingerprint(stripped)
+        try:
+            actual = _snapshot_fingerprint(stripped)
+        except (UnicodeEncodeError, ContentHashError) as exc:
+            # UnicodeEncodeError: a text holding half of a surrogate pair.
+            raise TimelapseIOError(
+                f"snapshot {snapshot_id!r} cannot be fingerprinted: {exc}"
+            ) from exc
         _require(
             declared == actual,
             f"snapshot {snapshot_id!r} fingerprint mismatch "
@@ -597,20 +644,20 @@ def load_session_payload(path: Union[str, Path]) -> TimelapsePayload:
     is refused, as :class:`TimelapsePayloadTooLargeError`, before it is even
     parsed (plan §9.2). Accepts either schema version (see
     :func:`deserialize_payload`).
+
+    Raises:
+        TimelapsePayloadTooLargeError: If the file is over the size bound.
+        TimelapseIOError: If the file cannot be read or decoded, is nested past
+            the limit, or is not a valid manifest.
     """
     target = Path(path)
     try:
-        text = target.read_text(encoding="utf-8")
-    except OSError as exc:
+        size = target.stat().st_size
+    except (OSError, ValueError) as exc:  # ValueError: an impossible file name
         raise TimelapseIOError(f"cannot read {target}: {exc}") from exc
-    text_size = len(text.encode("utf-8"))
-    if text_size > TIMELAPSE_PAYLOAD_MAX_BYTES:
+    if size > TIMELAPSE_PAYLOAD_MAX_BYTES:
         raise TimelapsePayloadTooLargeError(
             f"{target} exceeds TIMELAPSE_PAYLOAD_MAX_BYTES "
             f"({TIMELAPSE_PAYLOAD_MAX_BYTES})"
         )
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise TimelapseIOError(f"{target} is not valid JSON: {exc}") from exc
-    return deserialize_payload(payload)
+    return deserialize_payload(_read(target))

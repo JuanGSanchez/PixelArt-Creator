@@ -34,26 +34,31 @@ value objects.
 from __future__ import annotations
 
 import json
-from typing import Optional, Sequence
+from typing import Iterable, Optional, Sequence
 
 from PySide6.QtCore import QObject, Signal
 
 import pixelart_creator.ui.failure_messages as failure_messages
 from pixelart_creator.logic import sync_protocol
 from pixelart_creator.logic.cloud_validation import CloudValidationError
-from pixelart_creator.logic.convergence import Operation
+from pixelart_creator.logic.convergence import LayerAttrOp, Operation
 from pixelart_creator.logic.document import Document
 from pixelart_creator.logic.realtime_apply import (
     RealtimeError,
     RealtimeState,
     apply_remote,
-    dirty_regions,
+    decode_update,
     encode_update,
+    regions_for_ops,
 )
 from pixelart_creator.ui.realtime_worker import (
     Realtime_Client,
     TransportFactory,
 )
+
+#: The attributes of a layer or a group that no stored group picture shows. An update
+#: that sets any other one makes the pictures of its frame old.
+_PICTURE_NEUTRAL_ATTRS = frozenset({"name", "locked"})
 
 
 class Realtime_Session(QObject):
@@ -239,8 +244,34 @@ class Realtime_Session(QObject):
             return
         try:
             apply_remote(self._document, blob, site_id=self._site_id, state=self._state)
-            regions = dirty_regions(blob)
+            ops = decode_update(blob)
         except (RealtimeError, CloudValidationError) as exc:
+            # Part of a rejected update can already be in the document, written
+            # without a command: no stored group picture can be trusted.
+            self._drop_group_pictures(range(len(self._document.frames)))
             self._report_failure(exc)
             return
-        self.remoteUpdateApplied.emit(regions)
+        # An attribute is set without a command, so nothing else marks old the
+        # stored group pictures that show its previous value.
+        self._drop_group_pictures(
+            {
+                op.frame_index
+                for op in ops
+                if isinstance(op, LayerAttrOp) and op.attr not in _PICTURE_NEUTRAL_ATTRS
+            }
+        )
+        self.remoteUpdateApplied.emit(regions_for_ops(ops))
+
+    def _drop_group_pictures(self, frame_indices: Iterable[int]) -> None:
+        """Mark the stored group pictures of the frames ``frame_indices`` old.
+
+        No composite uses a marked picture again. It is not freed here: freeing
+        large pictures on receipt of an update costs too much, and the next
+        composite of a group replaces its own. An index that is no frame of the
+        bound document is skipped.
+        """
+        if self._document is None:
+            return
+        for index in frame_indices:
+            if 0 <= index < len(self._document.frames):
+                self._document.mark_caches_stale(frame_index=index)

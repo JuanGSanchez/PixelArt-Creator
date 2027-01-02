@@ -521,7 +521,7 @@ class Asset_Library_Session(QObject):
             ).replace("%1", path.name)
             self.libraryImportFailed.emit(message)
             if parent is not None:
-                QMessageBox.warning(parent, self.tr("Import asset"), message)
+                QMessageBox.warning(parent, self.tr("Import Asset"), message)
             return
 
         try:
@@ -645,6 +645,8 @@ class Asset_Library_Session(QObject):
         self,
         target_dir: Union[str, Path],
         parent: Optional[QWidget] = None,
+        *,
+        removed_group_masks: Optional[list[str]] = None,
     ) -> None:
         """Import a ``.pixbundle`` file, reconstructing its project into ``target_dir``.
 
@@ -666,6 +668,10 @@ class Asset_Library_Session(QObject):
                 reconstructed into.
             parent: The optional widget to parent the file dialog (and a
                 failure message box) to.
+            removed_group_masks: When given, receives the name of each group
+                whose mask did not fit the canvas and was left out. It is
+                filled before :data:`projectBundleImported` is emitted; an
+                import that fails or is cancelled adds nothing to it.
         """
         try:
             cas = self._require_cas()
@@ -683,7 +689,12 @@ class Asset_Library_Session(QObject):
             return
 
         try:
-            document, catalog = import_project_bundle(Path(path_str), cas, target_dir)
+            document, catalog = import_project_bundle(
+                Path(path_str),
+                cas,
+                target_dir,
+                removed_group_masks=removed_group_masks,
+            )
         except AssetExportError as exc:
             self._report_bundle_import_failure(exc, parent)
             return
@@ -725,7 +736,7 @@ class Asset_Library_Session(QObject):
         )
         self.libraryImportFailed.emit(message)
         if parent is not None:
-            QMessageBox.warning(parent, self.tr("Import asset"), message)
+            QMessageBox.warning(parent, self.tr("Import Asset"), message)
 
     def _report_export_failure(self, exc: Exception, parent: Optional[QWidget]) -> None:
         """Emit :data:`libraryExportFailed` and, with a ``parent``, a message box."""
@@ -736,7 +747,7 @@ class Asset_Library_Session(QObject):
         )
         self.libraryExportFailed.emit(message)
         if parent is not None:
-            QMessageBox.warning(parent, self.tr("Export asset"), message)
+            QMessageBox.warning(parent, self.tr("Export Asset"), message)
 
     def _report_bundle_export_failure(
         self, exc: Exception, parent: Optional[QWidget]
@@ -749,7 +760,7 @@ class Asset_Library_Session(QObject):
         )
         self.projectBundleExportFailed.emit(message)
         if parent is not None:
-            QMessageBox.warning(parent, self.tr("Export project bundle"), message)
+            QMessageBox.warning(parent, self.tr("Export Project Bundle"), message)
 
     def _report_bundle_import_failure(
         self, exc: Exception, parent: Optional[QWidget]
@@ -762,7 +773,7 @@ class Asset_Library_Session(QObject):
         )
         self.projectBundleImportFailed.emit(message)
         if parent is not None:
-            QMessageBox.warning(parent, self.tr("Import project bundle"), message)
+            QMessageBox.warning(parent, self.tr("Import Project Bundle"), message)
 
     # -- registration actions (REQ-P11-UI-012/-013/-014/-017/-020) ----------
 
@@ -1154,4 +1165,4 @@ class Asset_Library_Session(QObject):
         )
         self.registrationFailed.emit(message)
         if parent is not None:
-            QMessageBox.warning(parent, self.tr("Asset registration"), message)
+            QMessageBox.warning(parent, self.tr("Asset Registration"), message)

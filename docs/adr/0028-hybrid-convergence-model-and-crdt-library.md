@@ -4,6 +4,7 @@
 | --- | --- |
 | Status | **Accepted** |
 | Date | 2026-07-04 |
+| Amended | 2026-12-31 — Decision 2 and Decision 3 (see the Amendment at the end) |
 | Author | Architecture |
 | Feature | `phase-10-cloud-collaboration` (Slices B/C) |
 | Supersedes | — |
@@ -58,6 +59,7 @@ determinism contract, the branching model, and the CRDT-state persistence.
   keyed by `(logical_clock, site_id)`. Concurrent edits to *different* tiles both survive; concurrent edits
   to the *same* tile resolve deterministically by the logical-clock + site-id tiebreak. This is our code,
   not the library's — it scales to 8K with no per-pixel CRDT metadata (spec 8K-scalable requirement).
+  *(Amended 2026-12-31: a text on the tie-break is added; see the Amendment, Decision 2.)*
 
 ### 3. Determinism + branching contract (REQ-P10-LOGIC-006/-007)
 
@@ -67,7 +69,8 @@ determinism contract, the branching model, and the CRDT-state persistence.
   site-id; no wall-clock/random/locale.
 - **Git-like branching (REQ-P10-LOGIC-007):** a branch is a **forked CRDT document** (a cloned pycrdt doc +
   a cloned tile-LWW register set). Concurrent edits on the branch and mainline **merge back conflict-free**
-  by exchanging/applying CRDT updates (the CRDT converges — no manual conflict resolution); branch history
+  by exchanging/applying CRDT updates (the CRDT converges — no manual conflict resolution *(amended
+  2026-12-31: these last four words are replaced; see the Amendment, Decision 3)*); branch history
   is reconstructable from the ordered update log the backend persists (ADR-0027 §4). This satisfies the
   "clone → concurrent edit → merge" contract with pycrdt's convergence; **Automerge's native
   branch/diff/history is the documented fallback** if a richer diff/attribution UI is later required.
@@ -107,7 +110,7 @@ New named constants in `logic/constants.py` (values are architecture defaults; t
 
 **Positive.** Deterministic, commutative, 8K-scalable convergence with a clean split (well-maintained
 pycrdt for structure + presence; our pure NumPy tile-LWW for raster); branching without manual conflict
-resolution; the model is pure `logic/`, unit-testable headless over an in-memory transport and reusable by
+resolution *(amended 2026-12-31: see the Amendment, Decision 3)*; the model is pure `logic/`, unit-testable headless over an in-memory transport and reusable by
 the backend; `.pixproj` (PIO-1) is untouched. Determinism is directly assertable (permuted-order →
 byte-identical `Document`).
 
@@ -130,3 +133,19 @@ Article VI per-frame risk (Rendering & Performance FLAG-PERFRAME).
   `data/project_io.py` (PIO-1). Constitution Article I (pure logic/), II (constants), IV (deterministic
   headless tests), VI (per-frame split), VII (validated CRDT blobs), XI. ADR-0025/0026 (sidecar precedent),
   ADR-0027 (transport + backend reuse of pure validators).
+
+## Amendment — 2026-12-31: Decision 2 and Decision 3
+
+**Accepted** by the project owner on 2026-12-31, in two messages. On the text for Decision 2 and the first text for Decision 3: "I accept the proposed ADR-0028 amendment." On the last sentence for Decision 3: "I accept […] the additional sentence for ADR-0028". The earlier text stays above, marked where this amendment changes it.
+
+**Decision 2, added:**
+
+> This tie-break is for replicas in a real-time session. A branch merge compares the branch's start, the main line and the branch pixel by pixel; where both changed a pixel, the branch's stays.
+
+**Decision 3, in place of "no manual conflict resolution":**
+
+> The user is not asked about pixels. A merge can be refused (REQ-P10-UI-030), and a merged palette over 256 colours needs his choice first (REQ-P10-UI-037). Before a merge the user settles the colours that one side removed (REQ-P10-UI-038), and he is warned about colours that stand more than once in the merged palette (REQ-P10-UI-039).
+
+**A further sentence, accepted** by the project owner on 2026-12-31: "I accept the sentence for ADR-0028".
+
+> **Decision 3 and the Alternatives:** "conflict-free" and "by exchanging/applying CRDT updates" no longer describe a branch merge. Decision 2, as amended here, says how a branch merge is done.

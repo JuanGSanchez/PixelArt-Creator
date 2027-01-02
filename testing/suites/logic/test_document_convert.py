@@ -17,7 +17,10 @@ consumer ever observes a mixed-mode state. This module verifies:
 * single-layer convert in both directions;
 * D4 flatten-then-index: the resulting single indexed layer equals
   ``to_indexed(composite_stack(original stack), palette)``;
-* the eager build-time guards (wrong direction / empty palette / bad metric).
+* the eager build-time guards (wrong direction / a palette that cannot keep the
+  transparency rule / bad metric).
+
+The transparency rule itself is covered by ``test_palette_ops_transparency.py``.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from pixelart_creator.logic.document import (
     LayerGroup,
     iter_layers,
 )
-from pixelart_creator.logic.palette import Palette, PaletteError
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.palette_ops import IndexedModeError
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 
@@ -99,7 +102,9 @@ def test_convert_to_indexed_returned_unapplied_then_flips_mode():
     assert doc.mode is ColorMode.INDEXED
 
 
-def test_convert_to_indexed_single_layer_indexes_in_place():
+def test_convert_to_indexed_plain_single_layer_matches_its_buffer_indexed():
+    # The frame is flattened like any other; for a plain layer that changes no
+    # visible pixel, so the result equals indexing the layer's own buffer.
     doc = _single_layer_rgba_doc()
     expected = palette_ops.to_indexed(doc.frames[0].layers[0].buffer, PAL)
     doc.make_convert_to_indexed_command(PAL).execute()
@@ -269,9 +274,12 @@ def test_convert_to_indexed_on_indexed_doc_raises():
 
 
 def test_convert_to_indexed_empty_palette_raises_at_build():
+    # An empty palette has no entry a visible pixel may use: the typed refusal
+    # (REQ-P3-LOGIC-020), raised before anything is built.
     doc = _single_layer_rgba_doc()
-    with pytest.raises(PaletteError):
+    with pytest.raises(IndexedModeError):
         doc.make_convert_to_indexed_command(Palette([]))
+    assert doc.mode is ColorMode.RGBA
 
 
 def test_convert_to_indexed_bad_metric_raises_at_build():

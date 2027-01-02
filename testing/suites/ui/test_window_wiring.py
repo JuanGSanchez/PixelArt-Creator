@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QFileDialog
 
-from pixelart_creator.data.project_io import FILE_SUFFIX
+from pixelart_creator.data.project_io import FILE_SUFFIX, load_project
 from pixelart_creator.logic.constants import ZOOM_MAX, ZOOM_MIN
 from pixelart_creator.ui.main_window import Main_Window
 from pixelart_creator.ui.theme import (
@@ -134,16 +134,26 @@ def test_save_then_open_round_trip(qtbot, tmp_path):
 
 
 def test_open_and_save_via_dialogs(qtbot, tmp_path, monkeypatch):
-    """_on_open / _on_save route through the file dialogs (dialogs mocked)."""
+    """Open goes through its chooser; Save writes the open file without one."""
     win = _window(qtbot)
     path = str(tmp_path / f"dlg{FILE_SUFFIX}")
     win.save_document(path)  # seed a file to open
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (path, ""))
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (path, ""))
+    asked = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *a, **k: asked.append(path) or (path, ""),
+    )
     before = win._tab_widget.count()
     win._on_open()
     assert win._tab_widget.count() == before + 1
-    win._on_save()  # delegates to _on_save_as -> save_document(path)
+    buffer = win.active_document().frames[0].layers[-1].buffer
+    buffer.set_pixel(3, 3, BLUE)
+    win._on_save()  # the opened file is the project's file: no chooser
+    saved = load_project(path).frames[0].layers[-1].buffer
+    assert saved.get_pixel(3, 3) == BLUE, "the file was not written"
+    assert asked == [], "the file chooser opened"
 
 
 def test_dialog_slots_cancelled_are_noops(qtbot, monkeypatch):

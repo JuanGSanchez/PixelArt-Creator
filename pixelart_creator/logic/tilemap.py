@@ -66,6 +66,7 @@ __all__ = [
     "TileInstance",
     "TilemapLayer",
     "Tilemap",
+    "make_set_autotile_command",
 ]
 
 # --- canonical uint32 cell bit layout (module-local intrinsic, Tiled 1.12.2) --
@@ -310,6 +311,39 @@ class TilemapLayer:
         self,
     ) -> Iterator[Tuple[Tuple[int, int], npt.NDArray[np.uint32]]]:
         return self._logical.chunk_items()
+
+
+def make_set_autotile_command(
+    layer: TilemapLayer, ruleset: Optional[AutotileRuleset]
+) -> Command:
+    """Build a command setting a layer's auto-tile ruleset (REQ-P6-LOGIC-032).
+
+    ``None`` switches auto-tiling off. Only ``layer.autotile`` changes: both cell
+    planes stay as they are. The prior ruleset, or its absence, is captured when
+    the command is built, and undo restores it.
+
+    Whether the frames of ``ruleset`` are tiles the map knows is the caller's
+    check, made before it builds the command: a layer holds no tileset.
+
+    Raises:
+        TilemapError: If ``layer`` is not a :class:`TilemapLayer`, or ``ruleset``
+            is neither an :class:`AutotileRuleset` nor ``None``.
+    """
+    if not isinstance(layer, TilemapLayer):
+        raise TilemapError(f"layer must be a TilemapLayer, got {layer!r}")
+    if ruleset is not None and not isinstance(ruleset, AutotileRuleset):
+        raise TilemapError(
+            f"autotile must be an AutotileRuleset or None, got {ruleset!r}"
+        )
+    old = layer.autotile
+
+    def _do() -> None:
+        layer.autotile = ruleset
+
+    def _undo() -> None:
+        layer.autotile = old
+
+    return FunctionCommand(_do, _undo, label="set auto-tile")
 
 
 def _apply_flip(

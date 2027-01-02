@@ -8,9 +8,10 @@ buffer-level ``make_to_indexed_command`` / ``make_to_rgba_command`` and the
 ``testing/suites/logic/test_document_convert.py``. This module keeps the pure-function
 coverage the commands delegate to:
 
-* :func:`to_indexed` snaps each pixel to its nearest palette index — by squared
-  RGBA distance (default, matching :meth:`Palette.nearest_index`, ties -> lower
-  index) and by perceptual ΔE00 (``metric="ciede2000"``);
+* :func:`to_indexed` snaps each visible pixel to its nearest palette index among
+  the entries whose alpha is above 0 — by squared RGBA distance (default, ties ->
+  lower index) and by perceptual ΔE00 (``metric="ciede2000"``) — and each alpha-0
+  pixel to the lowest-index alpha-0 entry (REQ-P3-LOGIC-018, -019);
 * :func:`to_rgba` is the palette-lookup inverse;
 * the pair is lossy-to-the-palette: ``to_rgba(to_indexed(rgba, pal), pal)`` has a
   colour set ⊆ ``pal`` and is idempotent on an already-quantised buffer;
@@ -18,8 +19,8 @@ coverage the commands delegate to:
 * determinism (P2).
 
 Hypothesis: round-trip colour-containment and nearest-index equivalence on
-generated RGBA buffers + palettes, deterministic under the ``ci`` profile
-(conftest).
+generated RGBA buffers + palettes (and the error where no entry may be used),
+deterministic under the ``ci`` profile (conftest).
 """
 
 from __future__ import annotations
@@ -117,12 +118,13 @@ def test_to_indexed_ties_resolve_to_lower_index():
 
 
 def test_to_indexed_distance_includes_alpha():
-    # Two palette colours identical in RGB but differing in alpha; the pixel's
-    # alpha decides the nearest match (distance_sq spans all four channels).
-    pal = Palette([(10, 10, 10, 0), (10, 10, 10, 255)])
-    buf = _rgba_buffer([[(10, 10, 10, 240), (10, 10, 10, 10)]])
+    # Palette colours identical in RGB but differing in alpha: a visible pixel's
+    # alpha decides the nearest match among the visible entries (distance_sq
+    # spans all four channels), and only alpha 0 takes the alpha-0 entry.
+    pal = Palette([(10, 10, 10, 0), (10, 10, 10, 20), (10, 10, 10, 255)])
+    buf = _rgba_buffer([[(10, 10, 10, 240), (10, 10, 10, 10), (10, 10, 10, 0)]])
     out = to_indexed(buf, pal)
-    assert out.data.tolist() == [[1, 0]]
+    assert out.data.tolist() == [[2, 1, 0]]
 
 
 def test_to_indexed_ciede2000_path_matches_perceptual():
@@ -238,7 +240,9 @@ def test_to_rgba_deterministic():
 # -- Hypothesis property tests ------------------------------------------------
 
 _channel = st.integers(min_value=0, max_value=255)
-_colour = st.tuples(_channel, _channel, _channel, _channel)
+# Alpha 0 is drawn often: it has a rule of its own.
+_alpha = st.one_of(st.just(0), _channel)
+_colour = st.tuples(_channel, _channel, _channel, _alpha)
 
 
 @st.composite
@@ -259,16 +263,35 @@ def _palette_and_pixels(draw):
     return colours, pixels
 
 
+def _rule_can_be_kept(colours: Sequence[RGBA], pixels) -> bool:
+    """Whether every pixel has an entry it may use."""
+    entries = {colour[3] == 0 for colour in colours}
+    return all((pixel[3] == 0) in entries for row in pixels for pixel in row)
+
+
+def _expected_index(colours: Sequence[RGBA], pixel: RGBA) -> int:
+    if pixel[3] == 0:
+        return next(i for i, colour in enumerate(colours) if colour[3] == 0)
+    visible = [i for i, colour in enumerate(colours) if colour[3] > 0]
+    return visible[Palette([colours[i] for i in visible]).nearest_index(pixel)]
+
+
 @given(_palette_and_pixels())
 def test_property_round_trip_colours_subset_of_palette(data):
     colours, pixels = data
     pal = Palette(colours)
     buf = _rgba_buffer(pixels)
+    if not _rule_can_be_kept(colours, pixels):
+        with pytest.raises(IndexedModeError):
+            to_indexed(buf, pal)
+        return
     restored = to_rgba(to_indexed(buf, pal), pal)
     palette_set = {tuple(c) for c in pal.colors()}
     for y in range(restored.height):
         for x in range(restored.width):
             assert restored.get_pixel(x, y) in palette_set
+            # Transparent in, transparent out; visible in, visible out.
+            assert (restored.get_pixel(x, y)[3] == 0) == (pixels[y][x][3] == 0)
 
 
 @given(_palette_and_pixels())
@@ -276,7 +299,11 @@ def test_property_to_indexed_matches_nearest_index(data):
     colours, pixels = data
     pal = Palette(colours)
     buf = _rgba_buffer(pixels)
+    if not _rule_can_be_kept(colours, pixels):
+        with pytest.raises(IndexedModeError):
+            to_indexed(buf, pal)
+        return
     out = to_indexed(buf, pal)
     for y in range(buf.height):
         for x in range(buf.width):
-            assert out.get_pixel(x, y) == pal.nearest_index(buf.get_pixel(x, y))
+            assert out.get_pixel(x, y) == _expected_index(colours, pixels[y][x])

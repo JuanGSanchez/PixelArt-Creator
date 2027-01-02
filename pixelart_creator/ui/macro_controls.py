@@ -44,6 +44,7 @@ from pixelart_creator.data.macro_io import (
     FILE_SUFFIX,
     MacroIOError,
     load_macro,
+    require_savable,
     save_macro,
 )
 from pixelart_creator.logic.macro import Macro, MacroError, Op, record
@@ -176,12 +177,17 @@ class Macro_Controls(QWidget):
         self._update_status()
 
     def _bank_recording(self) -> None:
-        """Turn the captured ops into a :class:`Macro` and add it to the list."""
+        """Turn the captured ops into a :class:`Macro` and add it to the list.
+
+        A recording that could not be saved to a macro file is reported and is
+        not added; the edits made while recording are not touched.
+        """
         if not self._pending:
             return
         try:
             macro = record(self._pending)
-        except MacroError as exc:
+            require_savable(macro)
+        except (MacroError, MacroIOError) as exc:
             QMessageBox.warning(
                 self,
                 self.tr("Macro Error"),

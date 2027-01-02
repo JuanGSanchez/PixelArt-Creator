@@ -64,6 +64,7 @@ from pathlib import Path
 from typing import List
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from pixelart_creator.data import project_io
 from pixelart_creator.data.asset_decision_journal import JOURNAL_FILENAME, load_journal
@@ -79,6 +80,22 @@ from pixelart_creator.logic.document import Document
 from pixelart_creator.ui.asset_update_prompt import Asset_Update_Prompt_Dialog
 from pixelart_creator.ui.main_window import Main_Window
 from testing.suites.ui._ui_helpers import click_pixel, prepare_for_click
+
+
+@pytest.fixture(autouse=True)
+def _no_message_box(monkeypatch):
+    """Fail at once on any message box: no test here expects one, and nothing
+    would answer it, so it would block the whole module until the timeout."""
+
+    def _refuse_exec(box):
+        pytest.fail(f"message box: {box.windowTitle()!r}: {box.text()!r}")
+
+    def _refuse(parent, title, text, *args, **kwargs):
+        pytest.fail(f"message box: {title!r}: {text!r}")
+
+    monkeypatch.setattr(QMessageBox, "exec", _refuse_exec)
+    for name in ("critical", "information", "question", "warning"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(_refuse))
 
 
 def _window(qtbot) -> Main_Window:
@@ -608,7 +625,9 @@ def test_cl_p11_8_never_saved_project_writes_no_journal_record_until_first_save(
     assert record is not None
     assert record.file_path is None  # never saved
 
-    fake_token = "deadbeef" * 4 + "00000000"
+    # A token is a content hash, and a save refuses a project it could not open
+    # again, so this stand-in has the shape of one.
+    fake_token = content_hash(b"an edit no library revision produced")
     # The decision the window made -- exactly the ledger row the real
     # on_decided callback would set, without a caller that could reach the
     # dialog for a never-saved tab.
@@ -630,7 +649,7 @@ def test_cl_p11_8_never_saved_project_writes_no_journal_record_until_first_save(
 
     # The project's first save contains the decision.
     saved_path = tmp_path / "first_save.pixproj"
-    win.save_document(str(saved_path))
+    assert win.save_document(str(saved_path))
     assert record.file_path is not None
     payload = json.loads(Path(record.file_path).read_bytes().decode("utf-8"))
     assert payload["asset_edit_decisions"] == [

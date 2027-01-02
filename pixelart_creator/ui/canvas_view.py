@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 import os
+from contextlib import nullcontext
 from typing import Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, Signal
@@ -68,6 +69,7 @@ from pixelart_creator.logic.selection import SelectionMask
 from pixelart_creator.logic.symmetry import SymmetryAxis
 from pixelart_creator.ui.canvas_scene import CanvasScene
 from pixelart_creator.ui.commands import RecordTraceCallback
+from pixelart_creator.ui.gesture_guard import GestureGuard
 from pixelart_creator.ui.guides_rulers_overlay import Guides_Rulers_Overlay
 from pixelart_creator.ui.iso_grid_overlay import Iso_Grid_Overlay
 from pixelart_creator.ui.perspective_grid_overlay import Perspective_Grid_Overlay
@@ -157,7 +159,8 @@ class _RecordingUndoStack:
         bind = getattr(command, "bind_recording", None)
         if bind is not None:
             bind(self._view._record_trace, self._view._recording_document)
-        self._view._undo_stack.push(command)
+        with self._view._guard.own_step():
+            self._view._undo_stack.push(command)
 
 
 class Canvas_View(QGraphicsView):
@@ -172,8 +175,9 @@ class Canvas_View(QGraphicsView):
     #: Emitted ``(is_active, is_copy)`` when a floating move/copy state changes
     #: (drives the shell's copy-mode status hint, REQ-P2-UI-032/-036).
     floatingStateChanged = Signal(bool, bool)
-    #: Emitted when a paint/mask-edit stroke is refused because the active
-    #: layer is locked (D-05); the shell surfaces a "layer is locked" notice.
+    #: Emitted when a paint/mask-edit stroke is refused because the node it
+    #: would change (active layer, or the layer or group whose mask is edited)
+    #: is locked (D-05); the shell surfaces a "layer is locked" notice.
     lockedLayerEditRejected = Signal()
     #: Emitted when a left-click lands outside the active document's bounds
     #: (FIX 5, 2026-08-24 field defect): a click there must not arm a stroke,
@@ -252,6 +256,14 @@ class Canvas_View(QGraphicsView):
         self._ctrl_left_origin = QPoint()
         self._space_held = False
         self._drawing = False
+        #: The window's gesture guard; one of the view's own until
+        #: :meth:`set_gesture_guard`, so a view built alone works.
+        self._guard = GestureGuard(self)
+        #: Whether this view holds a gesture on the guard.
+        self._holding = False
+        self._releasing = False
+        #: The last pixel of the stroke, where a lost release ends it.
+        self._last_pixel: Coord = (0, 0)
         self._pan_origin = QPoint()
         #: The persisted Favourites model a plain wheel notch / unmodified
         #: middle click travel (REQ-IS-UI-008/-012); ``None`` until the shell
@@ -326,6 +338,8 @@ class Canvas_View(QGraphicsView):
         # against a superseded document size (REQ-CGS-UI-009).
         self._scene.sceneRectChanged.connect(self._on_scene_rect_changed)
         self._apply_pan_margin()
+        # On the view, not the viewport: keys come here, mouse moves do not.
+        self.installEventFilter(self._guard)
 
     # -- pan headroom (REQ-CGS-UI-009) -------------------------------------
 
@@ -415,6 +429,12 @@ class Canvas_View(QGraphicsView):
             widget.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
 
     # -- external wiring --------------------------------------------------
+
+    def set_gesture_guard(self, guard: GestureGuard) -> None:
+        """Use the window's gesture guard (REQ-P1-UI-027)."""
+        self.removeEventFilter(self._guard)
+        self._guard = guard
+        self.installEventFilter(guard)
 
     def set_tool(self, tool: Tool) -> None:
         """Set the active tool controller (exactly one active, REQ-P1-UI-011)."""
@@ -915,9 +935,15 @@ class Canvas_View(QGraphicsView):
         either be refused outright (`EditTarget.__post_init__`) or, worse,
         resolve to a real node in frame 0 (plan §8.1) — so an unminted layer's
         edits are reported honestly as ``unaccounted`` instead.
+
+        ``None`` also when the edit writes a mask, a layer's or a group's. A
+        branch record carries no mask: its pixels are read from the named
+        layer's own buffer, so a record for a mask edit would hold pixels the
+        edit never changed, and a merge would put them back over another
+        branch's work.
         """
         layer = self._scene.active_layer()
-        if layer.layer_id <= 0:
+        if self._scene.active_buffer() is not layer.buffer or layer.layer_id <= 0:
             return None
         return EditTarget(frame_index=self._scene.frame_index, layer_id=layer.layer_id)
 
@@ -933,6 +959,7 @@ class Canvas_View(QGraphicsView):
             # stack (T-DRAW-01, `REQ-P10-UI-025`; see `_RecordingUndoStack`).
             undo_stack=self._recording_stack,  # type: ignore[arg-type]
             scene=self._scene,
+            palette=self._scene.document_palette,
             target=self._make_edit_target(),
             set_active_color=self._on_color_picked,
             resolve_palette_color=self._resolve_palette_color,
@@ -978,7 +1005,8 @@ class Canvas_View(QGraphicsView):
         tool at the anchor pixel, producing **exactly** what a left-button
         press-and-release at that pixel would — no more, no less (clause 2).
         Reuses the identical guards :meth:`mousePressEvent` enforces — a
-        locked/reference/smart active layer or an anchor outside the document
+        locked target (layer, or group whose mask is edited), a reference or
+        smart active layer, or an anchor outside the document
         refuses the run with the same non-blocking rejection signal a
         rejected left-click surfaces, no stroke armed, no undo entry (clause
         5) — so this is never a second, divergent code path for those checks.
@@ -986,14 +1014,15 @@ class Canvas_View(QGraphicsView):
         Returns whether the tool actually ran (``False`` on any refusal).
         A run that changed nothing still returns ``True``; it separately
         emits :attr:`toolRunNoChange` so that case is never silent either
-        (clause 6). Uses the CURRENT active colour/tool — the caller is
+        (clause 6). Refused while a gesture is held (REQ-P1-UI-027).
+        Uses the CURRENT active colour/tool — the caller is
         responsible for having applied the picked colour first (leg 1, which
         is never refused, REQ-P3-UI-006 clause 1).
         """
-        if self._tool is None:
+        if self._guard.refuses_command() or self._tool is None:
             return False
         if not self._scene.is_active_editable():
-            if self._scene.active_layer().locked:
+            if self._scene.is_active_locked():
                 self.lockedLayerEditRejected.emit()
             else:
                 self.nonEditableLayerEditRejected.emit()
@@ -1078,25 +1107,48 @@ class Canvas_View(QGraphicsView):
         """
         if self._tool is None:
             return
-        # A locked or reference active layer rejects paint (P4-UI-004/-010);
+        # A locked target or a reference layer rejects paint (P4-UI-004/-010);
         # the guard lives in the scene (it knows the active layer/mask). A
         # rejection creates no undo entry — the tool is never armed below.
+        x, y = self._pixel_at_point(pos)
         if not self._scene.is_active_editable():
             # Three non-editable classes, not two (REQ-P3-UI-006 clause 5):
             # locked, reference, and smart all fail ``is_active_editable()``,
             # and none may refuse silently.
-            if self._scene.active_layer().locked:
+            if self._scene.is_active_locked():
                 self.lockedLayerEditRejected.emit()
             else:
                 self.nonEditableLayerEditRejected.emit()
+            self._drop_holding()
             return
-        x, y = self._pixel_at_point(pos)
-        buf = self._scene.active_buffer()
-        if not (0 <= x < buf.width and 0 <= y < buf.height):
+        if not self._in_document(x, y):
             # Out-of-document click (FIX 5): must not arm a stroke, and must
             # not fail silently (no-silent-result rule) — surfaced by the
             # shell exactly like the locked-layer rejection above.
             self.outOfDocumentClickRejected.emit()
+            self._drop_holding()
+            return
+        # The gesture is held before the context is built: holding it first
+        # ends one whose release was lost, which clears the old context.
+        if not self._tool.drags:
+            with self._guard.pressing() as allowed:
+                if allowed:
+                    self._press_tool(pos, x, y, modifiers)
+            return
+        if not self._holding:
+            if not self._guard.begin(self):
+                return
+            self._holding = True
+        self._press_tool(pos, x, y, modifiers)
+
+    def _in_document(self, x: int, y: int) -> bool:
+        buf = self._scene.active_buffer()
+        return 0 <= x < buf.width and 0 <= y < buf.height
+
+    def _press_tool(
+        self, pos: QPoint, x: int, y: int, modifiers: Qt.KeyboardModifier
+    ) -> None:
+        if self._tool is None:
             return
         self._ctx = self._make_context()
         self._ctx.modifiers = modifiers
@@ -1105,11 +1157,89 @@ class Canvas_View(QGraphicsView):
         raw_pt = self.mapToScene(pos)
         self._stroke_anchor = (raw_pt.x(), raw_pt.y())
         self._drawing = True
+        self._last_pixel = (x, y)
         self._tool.on_press(x, y, self._ctx)
+
+    def _count_ctrl_press(self, pos: QPoint) -> bool:
+        """Count a deferred ``Ctrl``+left press from the press itself.
+
+        It holds a gesture when it could become a stroke. ``False`` when a
+        job is writing, so that the press is forgotten whole.
+        """
+        if (
+            self._tool is not None
+            and self._tool.drags
+            and self._scene.is_active_editable()
+            and self._in_document(*self._pixel_at_point(pos))
+        ):
+            self._holding = self._guard.begin(self)
+            return self._holding
+        with self._guard.pressing() as allowed:
+            return allowed
+
+    # -- the end of a gesture (REQ-P1-UI-027) -----------------------------
+
+    def finish_gesture(self) -> None:
+        """End the gesture as if released at its last point.
+
+        Used when the release was lost and before the drawing is left.
+        Does nothing while a release is already being handled.
+        """
+        if self._releasing:
+            return
+        if self._ctrl_left_pending:
+            self._click_to_add_frame()
+        elif self._drawing:
+            self._release_stroke(*self._last_pixel)
+        else:
+            self._drop_holding()
+
+    def abandon_pending_click(self) -> None:
+        """Forget a ``Ctrl``+left press that has not yet become anything.
+
+        Before the drawing is left, so that the click does not add a frame
+        to the drawing that comes next.
+        """
+        if self._ctrl_left_pending:
+            self._ctrl_left_pending = False
+            self._drop_holding()
+
+    def _click_to_add_frame(self) -> None:
+        self._ctrl_left_pending = False
+        # The click's own step is the frame: the gesture ends before it.
+        self._drop_holding()
+        self.addFrameRequested.emit()
+
+    def _drop_holding(self) -> None:
+        if self._holding:
+            self._holding = False
+            with self._guard.ending():
+                pass
+
+    def _release_stroke(self, x: int, y: int) -> None:
+        """Release the stroke at ``(x, y)``; the gesture ends afterwards."""
+        tool, ctx = self._tool, self._ctx
+        self._releasing = True
+        try:
+            with self._guard.ending() if self._holding else nullcontext():
+                try:
+                    if tool is not None and ctx is not None:
+                        tool.on_release(x, y, ctx)
+                finally:
+                    self._drawing = False
+                    self._holding = False
+                    self._ctx = None
+                    self._stroke_anchor = None
+        finally:
+            self._releasing = False
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Start a pan, open the right-click menu, or start a paint stroke."""
         button = event.button()
+        if button == Qt.MouseButton.LeftButton and (
+            self._drawing or self._ctrl_left_pending
+        ):
+            self.finish_gesture()  # a new press: the release was lost
         if button == Qt.MouseButton.MiddleButton:
             # Deferred: a middle press is a click or a drag depending on how far
             # it travels before release (REQ-IS-UI-011) — decided in
@@ -1146,6 +1276,9 @@ class Canvas_View(QGraphicsView):
             # distance threshold and must not gain one here (_press_would_float).
             # Either way this whole branch is skipped and the press falls
             # through unchanged below.
+            if not self._count_ctrl_press(event.position().toPoint()):
+                event.accept()
+                return
             self._ctrl_left_pending = True
             self._ctrl_left_origin = event.position().toPoint()
             event.accept()
@@ -1173,6 +1306,10 @@ class Canvas_View(QGraphicsView):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Continue an active pan, guide drag, or paint drag, tracking the cursor."""
+        if (self._drawing or self._ctrl_left_pending) and not (
+            event.buttons() & Qt.MouseButton.LeftButton
+        ):
+            self.finish_gesture()  # a move with no button: release lost
         if self._middle_pending:
             here = event.position().toPoint()
             travel = (here - self._pan_origin).manhattanLength()
@@ -1200,6 +1337,7 @@ class Canvas_View(QGraphicsView):
                 if self._drawing and self._tool is not None and self._ctx is not None:
                     self._ctx.modifiers = event.modifiers()
                     x, y = self._pixel_at(event)
+                    self._last_pixel = (x, y)
                     self._tool.on_move(x, y, self._ctx)
             event.accept()
             return
@@ -1221,6 +1359,7 @@ class Canvas_View(QGraphicsView):
             # floating move to COPY (REQ-P2-UI-032; the press only sampled once).
             self._ctx.modifiers = event.modifiers()
             x, y = self._pixel_at(event)
+            self._last_pixel = (x, y)
             self._tool.on_move(x, y, self._ctx)
             event.accept()
             return
@@ -1257,8 +1396,7 @@ class Canvas_View(QGraphicsView):
         if self._ctrl_left_pending and event.button() == Qt.MouseButton.LeftButton:
             # Released before crossing the threshold: a click (REQ-IS-UI-011
             # pattern) — add a frame (REQ-IS-UI-016) instead of painting.
-            self._ctrl_left_pending = False
-            self.addFrameRequested.emit()
+            self._click_to_add_frame()
             event.accept()
             return
         if self._panning and event.button() in (
@@ -1280,11 +1418,7 @@ class Canvas_View(QGraphicsView):
             and self._ctx is not None
         ):
             self._ctx.modifiers = event.modifiers()
-            x, y = self._pixel_at(event)
-            self._tool.on_release(x, y, self._ctx)
-            self._drawing = False
-            self._ctx = None
-            self._stroke_anchor = None
+            self._release_stroke(*self._pixel_at(event))
             event.accept()
             return
         super().mouseReleaseEvent(event)

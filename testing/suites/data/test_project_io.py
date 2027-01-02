@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -163,6 +164,37 @@ def test_load_invalid_json(tmp_path):
         pio.load_project(bad)
 
 
+# Far beyond every interpreter's nesting limit (the pure-Python limit is 1000 by
+# default; the C scanner's own guard is fixed per build and never above ~10000),
+# so the decoder always stops with a RecursionError raised by the interpreter's
+# own guard -- the recursion limit is never raised here, so nothing can overflow
+# the native stack on any platform.
+_TOO_DEEP_NESTING = 100_000
+# One digit past the interpreter's int<->str conversion limit (4300 by default),
+# read from the running interpreter so a changed default is followed.
+_TOO_MANY_DIGITS = max(getattr(sys, "get_int_max_str_digits", lambda: 4300)(), 4300) + 1
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(b"\xff\xfe\x00{", id="bytes-not-utf8"),
+        pytest.param(
+            b"[" * _TOO_DEEP_NESTING + b"]" * _TOO_DEEP_NESTING,
+            id="json-nested-too-deep",
+        ),
+        pytest.param(b"[" + b"9" * _TOO_MANY_DIGITS + b"]", id="json-integer-too-long"),
+    ],
+)
+def test_load_project_bundle_reports_undecodable_file_as_project_io_error(
+    tmp_path, raw
+):
+    bad = tmp_path / "undecodable.pixproj"
+    bad.write_bytes(raw)
+    with pytest.raises(pio.ProjectIOError):
+        pio.load_project_bundle(bad)
+
+
 def test_load_non_object_json(tmp_path):
     bad = tmp_path / "arr.pixproj"
     bad.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
@@ -236,7 +268,7 @@ def _apply_whole_document_transform(
 
 
 class TestScCsdD001Scale:
-    """SC-CSD-D001-1: a scaled document round-trips through pxproj.
+    """SC-CSD-D001-1: a scaled document round-trips through pixproj.
 
     DEFECT: proven to fail pre-fix in a scratch reconstruction (accompanying
     report) -- "layer payload is 12288 bytes, expected 49152" -- because the
@@ -278,7 +310,7 @@ class TestScCsdD001Scale:
 
 
 class TestScCsdD002Rotate90:
-    """SC-CSD-D002-1: a rotated document round-trips through pxproj, PIXEL-identical.
+    """SC-CSD-D002-1: a rotated document round-trips through pixproj, PIXEL-identical.
 
     DEFECT: proven to fail pre-fix in a scratch reconstruction (accompanying
     report). Against the pre-fix seam the load SUCCEEDS (64*48*4 ==
@@ -332,7 +364,7 @@ class TestScCsdD002Rotate90:
 
 
 class TestScCsdD003RotSprite:
-    """SC-CSD-D003-1: RotSprite continues to round-trip through pxproj.
+    """SC-CSD-D003-1: RotSprite continues to round-trip through pixproj.
 
     GUARD -- passes today, must keep passing. RotSprite was already applied
     per-layer (dimension-preserving) and never depended on the shared
@@ -361,7 +393,7 @@ class TestScCsdD003RotSprite:
 
 
 class TestScCsdD004Flip:
-    """SC-CSD-D004-1: a flipped document round-trips through pxproj, pixel-identical.
+    """SC-CSD-D004-1: a flipped document round-trips through pixproj, pixel-identical.
 
     GUARD -- passes today. A flip preserves every payload length at every
     aspect ratio, so the decoder's length check can never be tripped here;

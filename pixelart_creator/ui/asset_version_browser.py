@@ -231,7 +231,7 @@ class Asset_Version_Browser(QWidget):
         except (AssetRevisionStoreError, AssetVersionError) as exc:
             QMessageBox.warning(
                 self,
-                self.tr("Version history"),
+                self.tr("Version History"),
                 failure_messages.failure_text(
                     failure_messages.logged_failure_kind(exc)
                 ),
@@ -257,7 +257,7 @@ class Asset_Version_Browser(QWidget):
         except (AssetRevisionStoreError, AssetVersionError) as exc:
             QMessageBox.warning(
                 self,
-                self.tr("Version history"),
+                self.tr("Version History"),
                 failure_messages.failure_text(
                     failure_messages.logged_failure_kind(exc)
                 ),
@@ -273,7 +273,7 @@ class Asset_Version_Browser(QWidget):
         except (AssetRevisionStoreError, AssetVersionError) as exc:
             QMessageBox.warning(
                 self,
-                self.tr("Version history"),
+                self.tr("Version History"),
                 failure_messages.failure_text(
                     failure_messages.logged_failure_kind(exc)
                 ),

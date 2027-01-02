@@ -154,22 +154,37 @@ TRANSPARENT = (0, 0, 0, 0)
 _LIVE_UI_INSTANCES: "weakref.WeakSet" = weakref.WeakSet()
 
 #: Phase-9 standalone top-level widgets a test builds directly (and
-#: ``qtbot.addWidget``-registers) that either connect to a **parent-less** QObject
-#: the test owns — ``Timelapse_Controls.bind_undo_stack`` connects to a local test
-#: ``QUndoStack`` — or hold a ``QGraphicsView`` on the shared document scene
-#: (``Real_Size_Preview_Window`` / ``Document_View`` / ``Reference_Board``). Headless
-#: (offscreen, no running event loop) qtbot's teardown ``deleteLater`` NEVER fires, so
-#: such a widget survives the test with that connection still live; the orphan QObject
-#: it bound is then GC-deleted (parent-less, no other ref) while the widget's C++
-#: object is still alive, leaving a DANGLING connection. The next test that spins an
-#: event loop (e.g. an automation ``qtbot.waitSignal``) flushes every accumulated
-#: ``DeferredDelete`` at once and dereferences that freed sender — the PySide6
-#: cross-thread/GC-of-Qt-C++ native segfault (CI run 28702019804, gw1, on
-#: ``test_automation_errors.py::…multiop_script_failure_is_atomic[dark]``). Disposing
-#: these SYNCHRONOUSLY (``shiboken6.delete``) BEFORE the per-test ``gc.collect`` below
-#: removes the connection cleanly (deleting the receiver disconnects it), so the orphan
-#: QObject is collected with no live receiver — the Phase-9 extension of the
-#: ``Main_Window`` / ``Tilemap_Canvas`` disposal contract (the Phase-5 lesson).
+#: ``qtbot.addWidget``-registers). Headless (offscreen, no running event loop)
+#: qtbot's teardown ``deleteLater`` NEVER fires, so such a widget survives its test
+#: in ``QApplication.topLevelWidgets()`` with whatever it holds still live: a
+#: ``QGraphicsView`` on the shared document scene (``Real_Size_Preview_Window`` /
+#: ``Document_View`` / ``Reference_Board``), or, for ``Timelapse_Controls``, a
+#: connection to the undo stack a test bound to it. The disposal CONTRACT is
+#: that every class listed here is disposed SYNCHRONOUSLY (``shiboken6.delete``)
+#: by the drain fixture below, BEFORE the per-test ``gc.collect``: deleting the
+#: receiver removes the connections of its own bound methods cleanly (a plain-
+#: function slot is the exception, see the ``Timelapse_Controls`` note below),
+#: and no instance accumulates across the suite. Membership of
+#: ``_LIVE_UI_INSTANCES`` is what makes that happen, and
+#: ``test_aids_teardown_segfault.py`` pins it.
+#:
+#: The ``Timelapse_Controls`` entry STAYS, and the reason changed with the
+#: hardening of ``bind_undo_stack``. It used to be the only thing standing between a
+#: parent-less test ``QUndoStack`` and a dangling connection to a freed widget
+#: (the native segfault of CI run 28702019804, gw1), and the tests also needed a
+#: fixture that unbound the stack before they ended. The widget no longer hands
+#: the stack a bound method of itself: ``bind_undo_stack`` connects a plain
+#: function that holds only a weak reference to the widget, so a test may drop its
+#: local stack and then its widget with no unbinding step
+#: (``test_undo_stack_teardown_hazard.py`` pins that in a child process;
+#: ``test_undo_stack_signal_ownership.py`` pins that no ``ui/`` module connects a
+#: bound method of itself to a stack it does not own). Unlike a bound method of a
+#: ``QObject``, that plain function is NOT disconnected when the widget's C++
+#: object is deleted (which is exactly what the drain does), so it stays
+#: connected to a stack that may outlive the test and does nothing: it forwards
+#: only while the weak reference is alive AND ``shiboken6.isValid`` holds. The
+#: disposal stays because it is the suite-wide contract for every standalone
+#: top-level widget, not a workaround for that one connection.
 _PHASE9_DISPOSABLE = (
     Timelapse_Controls,
     Real_Size_Preview_Window,

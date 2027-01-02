@@ -48,7 +48,7 @@ from PySide6.QtGui import (
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from pixelart_creator.data.project_io import FILE_SUFFIX
+from pixelart_creator.data.project_io import FILE_SUFFIX, save_project
 from pixelart_creator.logic.constants import MAX_CANVAS_WIDTH
 from pixelart_creator.logic.document import Layer
 from pixelart_creator.logic.pixel_buffer import ColorMode
@@ -145,8 +145,16 @@ def _make_gif(path: Path, width: int, height: int) -> Path:
 
 
 def _make_pixproj(window: Main_Window, path: Path) -> Path:
-    """Save the active document to a valid ``.pixproj`` on disk."""
-    window.save_document(str(path))
+    """Write a copy of the active document to a valid ``.pixproj`` to be dropped.
+
+    The data layer writes the file and the window is not told about it, so the
+    open project still has no file of its own: a Save offered for it has to ask
+    where to write, and one that does not ask writes nothing the test can miss.
+    """
+    tab = window.active_tab()
+    assert tab is not None
+    save_project(tab.document, path)
+    assert tab.file_path is None, "the open project must have no file of its own"
     return path
 
 
@@ -454,6 +462,8 @@ def test_ui003_source_file_not_modified_on_disk(win, tmp_path):
 def test_ui004_clean_document_opens_without_prompt(win, tmp_path):
     """SC-U004-1: a clean active document opens the dropped project with no prompt."""
     proj = _make_pixproj(win, tmp_path / f"p{FILE_SUFFIX}")
+    _mark_dirty(win)
+    assert win.save_document(str(tmp_path / f"mine{FILE_SUFFIX}"))
     kept = win.active_document()
     # save_document marked the active stack clean, so the guard must not prompt.
     # A box that did appear is answered Cancel, which would also leave the old

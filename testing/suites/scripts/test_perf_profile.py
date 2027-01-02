@@ -70,17 +70,32 @@ that proof (``test_missing_ceiling_constant_is_loud_not_silent``) doctors a
 complete but missing exactly one required ceiling constant, and asserts the
 script now exits 2 with a named, actionable error instead of quietly
 computing a fallback-literal-based verdict.
+
+The ``--group-paint`` mode IS covered too, on the smallest canvas it accepts:
+every case of its scenario appears exactly once, the exit code follows the
+rigged budget in both directions, and a wrong argument is refused. No timing is
+asserted. The rectangle sizes reported are those asked for, and a size that is
+not a whole number above 0 that fits the canvas is refused. What the script hands
+to the scene is observed with a stand-in put in place of ``refresh_rect``: the
+written buffer where the method takes one, the rectangle alone where it does not.
+
+Every run that needs the product's package puts this working tree ahead of any
+installed package on ``PYTHONPATH``, and one case checks that this is what gets
+imported. The cases about a missing package or a missing constant keep their
+own surroundings instead.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from .conftest import REPO_ROOT, run_script
+from .conftest import REPO_ROOT, SCRIPTS_DIR, run_script
 
 SCRIPT = "perf_profile.py"
 
@@ -107,8 +122,11 @@ def _logic_available() -> bool:
     always resolves. A subprocess launched with ``-c`` is no better: ``-c``
     prepends the working directory, so the repository's own source tree
     answers. ``run_script`` invokes ``python scripts/<name>.py``, which
-    prepends ``scripts/`` INSTEAD -- so the script sees only what is genuinely
-    installed. Popping ``sys.path[0]`` reproduces that, and nothing else does.
+    prepends ``scripts/`` INSTEAD -- so a script run that names no
+    ``PYTHONPATH`` sees only what is genuinely installed. Popping
+    ``sys.path[0]`` reproduces that, and nothing else does. The answer decides
+    whether the missing-package case can run; the cases it gates otherwise run
+    on this tree's own package (``_run_on_tree``).
 
     Both weaker probes were written and both reported "available" while the
     script under test was still exiting 2.
@@ -133,26 +151,42 @@ _LOGIC_SKIP = (
 )
 
 
+def _tree_under_test_env() -> dict:
+    """``PYTHONPATH`` with this working tree ahead of any installed package.
+
+    ``run_script`` puts ``scripts/`` on ``sys.path``, not the tree's root, so
+    without this the script would profile whatever ``pixelart_creator`` the
+    interpreter has installed -- possibly another checkout's.
+    """
+    inherited = os.environ.get("PYTHONPATH")
+    entries = [str(REPO_ROOT)] + ([inherited] if inherited else [])
+    return {"PYTHONPATH": os.pathsep.join(entries)}
+
+
+def _run_on_tree(args, **kwargs):
+    """Run the script so that it imports this tree's ``pixelart_creator``."""
+    return run_script(SCRIPT, args, env=_tree_under_test_env(), **kwargs)
+
+
 # --------------------------------------------------------------------------- #
 # Deterministic input-validation path (exit 2), needs no PySide6/timing at all.
 # --------------------------------------------------------------------------- #
 def test_tiling_invalid_geometry_exits_2():
-    result = run_script(SCRIPT, ["--width", "0", "--frames", "2"])
+    result = _run_on_tree(["--width", "0", "--frames", "2"])
     assert result.returncode == 2, result.stderr
     payload = json.loads(result.stdout)
     assert payload["error"] == "invalid-input"
 
 
 def test_composite_invalid_layers_exits_2():
-    result = run_script(SCRIPT, ["--composite", "--layers", "0", "--frames", "2"])
+    result = _run_on_tree(["--composite", "--layers", "0", "--frames", "2"])
     assert result.returncode == 2, result.stderr
     payload = json.loads(result.stdout)
     assert payload["error"] == "invalid-input"
 
 
 def test_composite_region_larger_than_canvas_exits_2():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--composite",
             "--width",
@@ -176,8 +210,7 @@ def test_composite_region_larger_than_canvas_exits_2():
 # --------------------------------------------------------------------------- #
 @pytest.mark.skipif(not _logic_available(), reason=_LOGIC_SKIP)
 def test_composite_huge_ceiling_is_always_within_exits_0():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--composite",
             "--layers",
@@ -217,8 +250,7 @@ def test_composite_negative_ceiling_is_always_over_exits_1():
     """A measured duration can never be negative, so a negative ceiling makes
     the FAILED path deterministic without depending on this run's CPU load --
     the essential broken-input half of the pair."""
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--composite",
             "--layers",
@@ -290,8 +322,7 @@ def test_composite_without_the_logic_package_takes_the_documented_exit_2():
     ),
 )
 def test_tiling_huge_budget_is_always_within_exits_0():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--width",
             "128",
@@ -342,8 +373,7 @@ def test_tiling_huge_budget_is_always_within_exits_0():
     ),
 )
 def test_tiling_negative_budget_is_always_over_exits_1():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--width",
             "128",
@@ -399,8 +429,8 @@ def _real_constants_value(name: str):
 
 
 def test_full_frame_invalid_geometry_exits_2():
-    result = run_script(
-        SCRIPT, ["--full-frame", "--width", "0", "--layers", "2", "--frames", "1"]
+    result = _run_on_tree(
+        ["--full-frame", "--width", "0", "--layers", "2", "--frames", "1"]
     )
     assert result.returncode == 2, result.stderr
     payload = json.loads(result.stdout)
@@ -409,8 +439,7 @@ def test_full_frame_invalid_geometry_exits_2():
 
 @pytest.mark.skipif(not _logic_available(), reason=_LOGIC_SKIP)
 def test_full_frame_huge_ceiling_is_always_within_exits_0():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--full-frame",
             "--width",
@@ -435,8 +464,7 @@ def test_full_frame_huge_ceiling_is_always_within_exits_0():
 
 @pytest.mark.skipif(not _logic_available(), reason=_LOGIC_SKIP)
 def test_full_frame_negative_ceiling_is_always_over_exits_1():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--full-frame",
             "--width",
@@ -464,8 +492,7 @@ def test_full_frame_ceiling_resolves_from_constants_not_fallback():
     fallback-literal code path this used to fall through to no longer
     exists, and this proves the resolved number matches the single source of
     truth rather than a stand-in."""
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--full-frame",
             "--width",
@@ -488,8 +515,7 @@ def test_full_frame_ceiling_resolves_from_constants_not_fallback():
 # --viewport-recomposite mode (Slice-B, Qt-FREE): same shape as --full-frame.
 # --------------------------------------------------------------------------- #
 def test_viewport_recomposite_invalid_geometry_exits_2():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         ["--viewport-recomposite", "--width", "0", "--vp-layers", "2", "--frames", "1"],
     )
     assert result.returncode == 2, result.stderr
@@ -499,8 +525,7 @@ def test_viewport_recomposite_invalid_geometry_exits_2():
 
 @pytest.mark.skipif(not _logic_available(), reason=_LOGIC_SKIP)
 def test_viewport_recomposite_huge_ceiling_is_always_within_exits_0():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--viewport-recomposite",
             "--width",
@@ -528,8 +553,7 @@ def test_viewport_recomposite_huge_ceiling_is_always_within_exits_0():
 
 @pytest.mark.skipif(not _logic_available(), reason=_LOGIC_SKIP)
 def test_viewport_recomposite_negative_ceiling_is_always_over_exits_1():
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--viewport-recomposite",
             "--width",
@@ -559,8 +583,7 @@ def test_viewport_recomposite_ceiling_resolves_from_constants_not_fallback():
     This is the exact constant whose OLD fallback literal (3000) happened to
     equal the real shipped value -- the coincidence that made the missing-
     attribute case silently pass before this fix."""
-    result = run_script(
-        SCRIPT,
+    result = _run_on_tree(
         [
             "--viewport-recomposite",
             "--width",
@@ -673,3 +696,362 @@ def test_missing_ceiling_constant_is_loud_not_silent(tmp_path, mode_flag, missin
     assert payload["error"] == "missing-constants"
     assert payload["missing"] == [missing_name]
     assert missing_name in result.stderr
+
+
+# --------------------------------------------------------------------------- #
+# --group-paint mode: CanvasScene.refresh_rect while painting inside layer
+# groups. Run on the smallest canvas the mode accepts, one timed frame per case;
+# the budget is rigged in each direction, so no outcome depends on the host.
+# --------------------------------------------------------------------------- #
+_GP_SMALL_CANVAS = [
+    "--width",
+    "513",
+    "--height",
+    "513",
+    "--frames",
+    "1",
+]
+
+_GP_STROKES_WITHOUT_GROUP = ("layer-pixels", "layer-mask")
+_GP_STROKES_IN_GROUPS = (
+    "inner-group-mask",
+    "outer-group-mask",
+    "layer-mask",
+    "layer-pixels",
+)
+
+#: Every (shape, stroke, size, rect) the scenario is specified to measure: a
+#: document with no group, one with nested groups, and the latter with sibling
+#: groups; each stroke at three rectangle sizes, as a new and a repeated one.
+_GP_EXPECTED_CASES = sorted(
+    (shape, stroke, size, rect)
+    for shape, strokes in (
+        ("a", _GP_STROKES_WITHOUT_GROUP),
+        ("b", _GP_STROKES_IN_GROUPS),
+        ("c", _GP_STROKES_IN_GROUPS),
+    )
+    for stroke in strokes
+    for size in (1, 64, 512)
+    for rect in ("new", "repeated")
+)
+
+_GP_SKIP = (
+    "PySide6 not importable in this test environment -- the group-paint mode "
+    "genuinely cannot run here; SKIP states this rather than passing quietly "
+    "(Directive 12)."
+)
+
+#: Seconds allowed to each of the two runs of the whole group-paint scenario,
+#: the longest runs of this module. Below the 120 s per test that the CI's
+#: ``--timeout`` sets, so that a hung run is reported by ``run_script``. It only
+#: stops a hang: no frame budget and no assertion rests on it.
+_GP_SCENARIO_TIMEOUT_S = 100
+
+
+def _run_group_paint(args, **kwargs):
+    return _run_on_tree(["--group-paint", *args], **kwargs)
+
+
+def _group_paint_keys(payload):
+    return sorted(
+        (case["shape"], case["stroke"], case["size"], case["rect"])
+        for case in payload["cases"]
+    )
+
+
+@pytest.mark.skipif(not _pyside6_available(), reason=_GP_SKIP)
+def test_group_paint_runs_import_the_tree_under_test():
+    """The same interpreter, environment and ``sys.path`` shape as a script run
+    (the working directory popped off, as in ``_logic_available``) resolve the
+    scene class to this tree's own file."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.pop(0); "
+            "import pixelart_creator.ui.canvas_scene as scene; "
+            "print(scene.__file__)",
+        ],
+        cwd=str(REPO_ROOT),
+        env={**os.environ, **_tree_under_test_env()},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    expected = REPO_ROOT / "pixelart_creator" / "ui" / "canvas_scene.py"
+    assert Path(done.stdout.strip()).resolve() == expected.resolve()
+
+
+@pytest.mark.skipif(not _pyside6_available(), reason=_GP_SKIP)
+def test_group_paint_reports_every_case_once_and_exits_0_within_budget():
+    result = _run_group_paint(
+        [*_GP_SMALL_CANVAS, "--budget-ms", "1000000000"],
+        timeout=_GP_SCENARIO_TIMEOUT_S,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert _group_paint_keys(payload) == _GP_EXPECTED_CASES
+    assert set(payload) == {
+        "mode",
+        "budget_ms",
+        "frames",
+        "within_budget",
+        "cases_over_budget",
+        "cases",
+        "scenario",
+    }
+    assert payload["mode"] == "group-paint"
+    assert payload["budget_ms"] == 1000000000.0
+    assert payload["frames"] == 1
+    assert payload["within_budget"] is True
+    assert payload["cases_over_budget"] == 0
+    assert payload["scenario"]["width"] == 513
+    assert payload["scenario"]["height"] == 513
+    for case in payload["cases"]:
+        assert set(case) == {
+            "shape",
+            "stroke",
+            "size",
+            "rect",
+            "median_ms",
+            "p95_ms",
+            "budget_ms",
+            "within_budget",
+        }
+        assert isinstance(case["median_ms"], float)
+        assert isinstance(case["p95_ms"], float)
+        assert case["budget_ms"] == 1000000000.0
+        assert case["within_budget"] is True
+
+
+@pytest.mark.skipif(not _pyside6_available(), reason=_GP_SKIP)
+def test_group_paint_negative_budget_puts_every_case_over_and_exits_1():
+    result = _run_group_paint(
+        [*_GP_SMALL_CANVAS, "--budget-ms", "-1"],
+        timeout=_GP_SCENARIO_TIMEOUT_S,
+    )
+    assert result.returncode == 1, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["within_budget"] is False
+    assert payload["cases_over_budget"] == len(_GP_EXPECTED_CASES)
+    assert [case["within_budget"] for case in payload["cases"]] == [False] * len(
+        _GP_EXPECTED_CASES
+    )
+
+
+@pytest.mark.parametrize(
+    "width, height, frames",
+    [
+        pytest.param("512", "513", "1", id="width-too-small"),
+        pytest.param("513", "512", "1", id="height-too-small"),
+        pytest.param("513", "513", "0", id="no-frames"),
+    ],
+)
+def test_group_paint_invalid_geometry_exits_2(width, height, frames):
+    """Refused before PySide6 is imported, so this needs no Qt."""
+    result = _run_group_paint(
+        ["--width", width, "--height", height, "--frames", frames]
+    )
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stdout) == {"error": "invalid-input"}
+
+
+@pytest.mark.parametrize(
+    "wrong, named",
+    [
+        pytest.param(["--no-such-flag"], "--no-such-flag", id="unknown-argument"),
+        pytest.param(["--width", "abc"], "'abc'", id="width-not-a-number"),
+        pytest.param(["--rect-sizes", "1.5"], "'1.5'", id="size-not-whole"),
+        pytest.param(
+            ["--rect-sizes"],
+            "expected at least one argument",
+            id="no-size-after-the-option",
+        ),
+    ],
+)
+def test_group_paint_wrong_argument_gets_the_usage_refusal(wrong, named):
+    """The argument parser's own refusal: exit 2, the usage text and the
+    offending value on stderr, and no report on stdout."""
+    result = _run_group_paint([*_GP_SMALL_CANVAS, *wrong])
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert result.stdout == ""
+    assert "usage:" in result.stderr
+    assert named in result.stderr
+
+
+@pytest.mark.parametrize(
+    "width, height, sizes",
+    [
+        pytest.param("9", "9", ["0"], id="zero"),
+        pytest.param("9", "9", ["8", "-1"], id="negative-after-a-good-one"),
+        pytest.param("9", "20", ["9"], id="as-wide-as-the-canvas"),
+        pytest.param("20", "9", ["9"], id="as-high-as-the-canvas"),
+        pytest.param("65", "200", ["1", "100"], id="one-of-two-does-not-fit"),
+    ],
+)
+def test_group_paint_wrong_rectangle_size_exits_2(width, height, sizes):
+    result = _run_group_paint(
+        ["--width", width, "--height", height, "--frames", "1", "--rect-sizes", *sizes]
+    )
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert json.loads(result.stdout) == {"error": "invalid-input"}
+
+
+# Runs the script with a stand-in for the scene's ``refresh_rect``. It records
+# what the script hands over and which buffer of the document had just been
+# written, then puts that buffer back, so that the next write shows again. It
+# composites nothing, so a run is short.
+_GP_SPY_DRIVER = """
+import json
+import runpy
+import sys
+
+import numpy as np
+
+from pixelart_creator.ui import canvas_scene
+
+log_path, form, script = sys.argv[1:4]
+calls = []
+scenes = []
+real_init = canvas_scene.CanvasScene.__init__
+
+
+def _buffers(nodes):
+    for node in nodes:
+        if node.mask is not None:
+            yield node.mask
+        if hasattr(node, "children"):
+            yield from _buffers(node.children)
+        else:
+            yield node.buffer
+
+
+def _init(self, document, *args, **kwargs):
+    real_init(self, document, *args, **kwargs)
+    buffers = list(_buffers(document.frames[0].layers))
+    self.spied = (len(scenes), buffers, [b.data.copy() for b in buffers])
+    scenes.append(self)
+
+
+def _record(self, rect, written):
+    scene, buffers, before = self.spied
+    x, y = int(rect.x()), int(rect.y())
+    w, h = int(rect.width()), int(rect.height())
+    changed = [
+        i for i, b in enumerate(buffers) if not np.array_equal(b.data, before[i])
+    ]
+    exact = False
+    if len(changed) == 1:
+        differs = np.any(buffers[changed[0]].data != before[changed[0]], axis=-1)
+        inside = differs[y : y + h, x : x + w]
+        exact = bool(inside.all()) and int(differs.sum()) == w * h
+    calls.append(
+        {
+            "scene": scene,
+            "size": [w, h],
+            "given": written is not None,
+            "handed": [i for i, b in enumerate(buffers) if b is written],
+            "changed": changed,
+            "whole_rect_written": exact,
+        }
+    )
+    for i in changed:
+        buffers[i].data[:] = before[i]
+
+
+def _takes_buffer(self, rect, written=None):
+    _record(self, rect, written)
+
+
+def _takes_rectangle_only(self, rect):
+    _record(self, rect, None)
+
+
+canvas_scene.CanvasScene.__init__ = _init
+canvas_scene.CanvasScene.refresh_rect = {
+    "buffer": _takes_buffer,
+    "rectangle-only": _takes_rectangle_only,
+}[form]
+sys.argv = [script, *sys.argv[4:]]
+try:
+    runpy.run_path(script, run_name="__main__")
+finally:
+    with open(log_path, "w", encoding="utf-8") as handle:
+        json.dump({"scene_file": canvas_scene.__file__, "calls": calls}, handle)
+"""
+
+#: One buffer per stroke of each document shape.
+_GP_STROKE_BUFFERS = len(_GP_STROKES_WITHOUT_GROUP) + 2 * len(_GP_STROKES_IN_GROUPS)
+
+
+def _run_spied(tmp_path, form, canvas, extra):
+    """Run group-paint on a square canvas with the stand-in scene method.
+
+    Returns the script's report and the calls it made to the stand-in.
+    """
+    driver = tmp_path / "spied_scene.py"
+    driver.write_text(_GP_SPY_DRIVER, encoding="utf-8")
+    log = tmp_path / "calls.json"
+    result = run_script(
+        str(driver),  # an absolute path, so not looked up under ``scripts/``
+        [str(log), form, str(SCRIPTS_DIR / SCRIPT), "--group-paint"]
+        + ["--width", canvas, "--height", canvas, "--frames", "1"]
+        + ["--budget-ms", "1000000000", *extra],
+        env=_tree_under_test_env(),
+        timeout=_GP_SCENARIO_TIMEOUT_S,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    seen = json.loads(log.read_text(encoding="utf-8"))
+    expected = REPO_ROOT / "pixelart_creator" / "ui" / "canvas_scene.py"
+    assert Path(seen["scene_file"]).resolve() == expected.resolve()
+    return json.loads(result.stdout), seen["calls"]
+
+
+def _cases_for_sizes(sizes):
+    """Every case of the scenario once, at each of ``sizes``."""
+    return sorted(
+        (shape, stroke, size, rect)
+        for shape, stroke, one, rect in _GP_EXPECTED_CASES
+        if one == 1
+        for size in sizes
+    )
+
+
+@pytest.mark.parametrize(
+    "canvas, option, sizes",
+    [
+        pytest.param("513", [], [1, 64, 512], id="without-the-option"),
+        pytest.param("9", ["--rect-sizes", "8", "3", "8"], [8, 3], id="sizes-given"),
+    ],
+)
+def test_group_paint_hands_over_the_written_buffer_at_the_sizes_asked(
+    tmp_path, canvas, option, sizes
+):
+    """A size given twice is measured once, in the order given."""
+    payload, calls = _run_spied(tmp_path, "buffer", canvas, option)
+    assert payload["scenario"]["rect_sizes"] == sizes
+    assert _group_paint_keys(payload) == _cases_for_sizes(sizes)
+    assert payload["scenario"]["buffer_named"] is True
+    assert len(calls) >= len(payload["cases"])
+    assert {tuple(call["size"]) for call in calls} == {(size, size) for size in sizes}
+    for call in calls:
+        assert call["whole_rect_written"], call
+        assert call["handed"] == call["changed"], call
+    handed = {(call["scene"], *call["handed"]) for call in calls}
+    assert len(handed) == _GP_STROKE_BUFFERS
+
+
+def test_group_paint_still_times_a_scene_that_takes_a_rectangle_only(tmp_path):
+    payload, calls = _run_spied(
+        tmp_path, "rectangle-only", "9", ["--rect-sizes", "8", "3"]
+    )
+    assert payload["scenario"]["buffer_named"] is False
+    assert _group_paint_keys(payload) == _cases_for_sizes([8, 3])
+    for case in payload["cases"]:
+        assert isinstance(case["median_ms"], float)
+        assert isinstance(case["p95_ms"], float)
+    assert len(calls) >= len(payload["cases"])
+    for call in calls:
+        assert call["given"] is False, call
+        assert call["whole_rect_written"], call

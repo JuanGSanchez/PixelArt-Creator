@@ -15,19 +15,36 @@ bumped the constant to 6 for its own reasons; a differential assertion is the
 only form of this claim that survives a future, equally unrelated, bump); a
 v1-v5 fixture still loads regardless.
 
+Also covers ``REQ-P6-DATA-030``: a project saved after a colour-mode
+conversion, after a jump back to the copy taken before it, or after that jump
+is undone, reopens as the document in memory, holds no checkpoint, has the
+same root key set, and its "prefs" object gains at most the one key
+``REQ-P6-DATA-031`` governs.
+
 No Qt import (S11).
 """
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from pixelart_creator.data import project_io as pio
 from pixelart_creator.data.project_io import ProjectIOError
-from pixelart_creator.logic.document import Document
+from pixelart_creator.data.snapshot_store import document_of, snapshot_of
+from pixelart_creator.logic.autotile import BLOB_TILE_COUNT, AutotileRuleset
+from pixelart_creator.logic.blend import BlendMode
+from pixelart_creator.logic.document import Document, PlaybackMode
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.project_prefs import (
     CONFIRM_CEL_OVERWRITE,
     ProjectPrefs,
+)
+from pixelart_creator.logic.tilemap import (
+    Tilemap,
+    TilemapLayer,
+    make_set_autotile_command,
 )
 
 
@@ -211,3 +228,118 @@ def test_prefs_never_participates_in_document_equality_no_dirty_implication():
     assert not hasattr(doc, "make_set_pref_command")
     doc.prefs = doc.prefs.with_value(CONFIRM_CEL_OVERWRITE, "suppressed")
     assert doc.prefs.get(CONFIRM_CEL_OVERWRITE) == "suppressed"
+
+
+# --------------------------------------------------------------------------- #
+# REQ-P6-DATA-030 - no checkpoint reaches the saved file                      #
+# --------------------------------------------------------------------------- #
+
+#: The root keys of a project with no preference, reference or ledger entry.
+_ROOT_KEYS = frozenset(
+    {
+        "format",
+        "version",
+        "canvas",
+        "ppi",
+        "palette",
+        "metadata",
+        "frames",
+        "frame_tags",
+        "tilesets",
+        "tilemaps",
+    }
+)
+
+#: The one preference key ``REQ-P6-DATA-031`` governs.
+_MODE_FLUSH_KEY = "confirm_mode_flush"
+
+
+def _exchange(document, other):
+    document.exchange_state(other)
+
+
+def _picture() -> Document:
+    doc = Document(4, 4, palette=Palette([(0, 0, 0, 0), (255, 0, 0, 255)]))
+    doc.frames[0].layers[0].buffer.set_pixel(1, 1, (255, 0, 0, 255))
+    return doc
+
+
+def _checkpoint_then_convert_and_edit(doc):
+    """Take the copy, convert, then draw; return the copy."""
+    checkpoint = snapshot_of(doc)
+    doc.make_convert_to_indexed_command(doc.palette).execute()
+    doc.frames[0].layers[0].buffer.set_pixel(2, 2, 1)
+    return checkpoint
+
+
+def _assert_saved_file_holds_the_document_only(doc, tmp_path, prefs_before):
+    """Save, reopen and compare; check the key sets of the file."""
+    path = pio.save_project(doc, tmp_path / "p")
+    stored = json.loads(path.read_bytes())
+
+    assert set(stored) - {"prefs"} == _ROOT_KEYS
+    assert set(prefs_before) <= set(stored.get("prefs", {}))
+    assert set(stored.get("prefs", {})) - set(prefs_before) <= {_MODE_FLUSH_KEY}
+    assert b"checkpoint" not in path.read_bytes().lower()
+
+    reopened = pio.load_project(path)
+    assert reopened.mode is doc.mode
+    assert pio.serialize(reopened) == pio.serialize(doc)
+
+
+def _toggle_each_compatible_mode(doc):
+    layer = doc.frames[0].layers[0]
+    layer.visible = False
+    layer.locked = True
+    layer.blend_mode = BlendMode.MULTIPLY
+    layer.reference = True
+    ruleset = AutotileRuleset(1, list(range(1, 1 + BLOB_TILE_COUNT)))
+    tiles = TilemapLayer("auto", autotile=ruleset)
+    tilemap = Tilemap(name="World", tile_width=16, tile_height=16)
+    tilemap.layers.append(tiles)
+    doc.tilemaps.append(tilemap)
+    make_set_autotile_command(tiles, None).execute()
+    doc.make_add_tag_command("walk", 0, 0).execute()
+    doc.make_edit_tag_command(0, mode=PlaybackMode.PING_PONG).execute()
+
+
+def test_saved_file_is_unchanged_after_each_compatible_mode_toggle(tmp_path):
+    doc = _picture()
+    _toggle_each_compatible_mode(doc)
+
+    _assert_saved_file_holds_the_document_only(doc, tmp_path, {})
+
+
+@pytest.mark.parametrize("preference_set", [False, True], ids=["ask", "suppressed"])
+def test_saved_file_after_conversion_and_jump_holds_no_checkpoint(
+    tmp_path, preference_set
+):
+    doc = _picture()
+    saved_checkpoint = pio.serialize(doc)
+    snapshot, blobs = _checkpoint_then_convert_and_edit(doc)
+    if preference_set:
+        # Answered after the copy was taken: the jump must not take it back.
+        doc.prefs = doc.prefs.with_value(CONFIRM_CEL_OVERWRITE, "suppressed")
+    prefs_before = doc.prefs.to_mapping()
+    _assert_saved_file_holds_the_document_only(doc, tmp_path, prefs_before)
+
+    _exchange(doc, document_of(snapshot, blobs))
+
+    assert doc.prefs.to_mapping() == prefs_before
+    restored = pio.serialize(doc)
+    restored.pop("prefs", None)
+    assert restored == saved_checkpoint
+    _assert_saved_file_holds_the_document_only(doc, tmp_path, prefs_before)
+
+
+def test_saved_file_after_an_undone_jump_holds_no_checkpoint(tmp_path):
+    doc = _picture()
+    snapshot, blobs = _checkpoint_then_convert_and_edit(doc)
+    saved_before_jump = pio.serialize(doc)
+    target = document_of(snapshot, blobs)
+
+    _exchange(doc, target)
+    _exchange(doc, target)
+
+    assert pio.serialize(doc) == saved_before_jump
+    _assert_saved_file_holds_the_document_only(doc, tmp_path, {})

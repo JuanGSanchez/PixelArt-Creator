@@ -34,6 +34,14 @@ documentos abiertos a la vez; consulta
 archivos de proyecto **`.pixproj`**, el formato de guardado validado y versionado que
 usa toda la aplicación (y la capa de nube).
 
+El nombre de archivo de un proyecto guardado termina siempre en `.pixproj`, en
+minúsculas: el editor añade o ajusta esa terminación si el nombre que indicas no la
+tiene. Si el archivo que va a escribir entonces es distinto del que has indicado y
+ya existe, el editor pregunta **¿Reemplazar archivo?** antes de escribir nada.
+**Reemplazar** guarda tu proyecto sobre ese archivo. **Cancelar** deja el archivo
+como estaba y no guarda tu proyecto; es el botón predeterminado, y pulsar **Esc** o
+cerrar el aviso hace lo mismo.
+
 ## Deshacer y rehacer
 
 Casi cualquier edición — pintar, un cambio de capa, una transformación, una edición de

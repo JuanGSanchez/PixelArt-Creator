@@ -19,6 +19,10 @@ from typing import List, NamedTuple, Optional
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 
+#: Seconds after which a script run is killed, for a caller that names no limit.
+#: It only stops a run that hangs; it is not a performance budget.
+SCRIPT_TIMEOUT_S = 60
+
 
 class ScriptRun(NamedTuple):
     returncode: int
@@ -27,7 +31,10 @@ class ScriptRun(NamedTuple):
 
 
 def run_script(
-    script_name: str, args: List[str], env: Optional[dict] = None
+    script_name: str,
+    args: List[str],
+    env: Optional[dict] = None,
+    timeout: float = SCRIPT_TIMEOUT_S,
 ) -> ScriptRun:
     """Invoke ``scripts/<script_name>`` as a real subprocess, matching its own
     documented ``ENTRYPOINT`` (``python scripts/<script_name> [flags]``).
@@ -43,6 +50,11 @@ def run_script(
     override (e.g. a doctored ``PYTHONPATH`` shim) and everything else (PATH,
     QT_QPA_PLATFORM if already set, etc.) keeps working as it does for every
     other ``run_script`` call.
+
+    ``timeout`` is the number of seconds after which a run that hangs is killed
+    and ``subprocess.TimeoutExpired`` raised, naming the command and the limit.
+    A caller with a long run gives its own, below the per-test limit of the
+    pytest run, so that this message is the one seen.
     """
     script_path = SCRIPTS_DIR / script_name
     run_env = None
@@ -54,7 +66,7 @@ def run_script(
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
         env=run_env,
     )
     return ScriptRun(completed.returncode, completed.stdout, completed.stderr)

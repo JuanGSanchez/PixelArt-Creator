@@ -317,7 +317,7 @@ class Reference_Board(QWidget):
         if len(self._items) >= MAX_REFERENCE_IMAGES:
             QMessageBox.warning(
                 self,
-                self.tr("Reference board full"),
+                self.tr("Reference Board Full"),
                 self.tr(
                     "The board already holds the maximum of %n images.",
                     "",
@@ -329,7 +329,7 @@ class Reference_Board(QWidget):
         if pixmap.isNull():
             QMessageBox.warning(
                 self,
-                self.tr("Cannot load image"),
+                self.tr("Cannot Load Image"),
                 self.tr("The file could not be read as an image: {0}").format(path),
             )
             return None
@@ -412,7 +412,7 @@ class Reference_Board(QWidget):
         except ReferenceBoardIOError as exc:
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 failure_messages.failure_text(
                     failure_messages.logged_failure_kind(exc)
                 ),
@@ -433,7 +433,7 @@ class Reference_Board(QWidget):
             # Malformed / unknown-version file → user-facing error, never a crash.
             QMessageBox.warning(
                 self,
-                self.tr("Open failed"),
+                self.tr("Open Failed"),
                 failure_messages.failure_text(
                     failure_messages.logged_failure_kind(exc)
                 ),

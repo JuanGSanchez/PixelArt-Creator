@@ -12,6 +12,11 @@ Zero Qt; deterministic and portable (NFR-1/-2).
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import inspect
+from types import ModuleType
+
 import numpy as np
 import pytest
 from hypothesis import assume, given
@@ -19,6 +24,8 @@ from hypothesis import strategies as st
 
 from pixelart_creator.logic import history
 from pixelart_creator.logic.color import TRANSPARENT
+from pixelart_creator.logic.constants import MAX_PALETTE_SIZE
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.logic.selection import (
     FloatingSelection,
@@ -27,6 +34,7 @@ from pixelart_creator.logic.selection import (
     commit_floating,
     composite_preview,
     copy_selection,
+    destination_is_empty,
     lasso_mask,
     lift_selection,
     move_selection,
@@ -37,6 +45,45 @@ from pixelart_creator.logic.selection import (
 RED = (255, 0, 0, 255)
 GREEN = (0, 255, 0, 255)
 BLUE = (0, 0, 255, 255)
+
+#: Six opaque entries; entry 0 is opaque black.
+OPAQUE6 = [(i * 40, i * 10, 0, 255) for i in range(6)]
+#: A transparent entry that is neither entry 0 nor the last one.
+CLEAR_AT_5 = OPAQUE6[:5] + [TRANSPARENT] + OPAQUE6[5:]
+#: A full palette with no transparent entry.
+FULL = [(i, 255 - i, 7, 255) for i in range(MAX_PALETTE_SIZE)]
+#: palette -> (number a removed pixel takes, colours after the operation)
+CASES = {
+    "transparent-entry": (CLEAR_AT_5, 5, CLEAR_AT_5),
+    "none-transparent": (OPAQUE6, 6, OPAQUE6 + [TRANSPARENT]),
+    "full": (FULL, 0, FULL),
+}
+
+
+def _removed_pixels() -> ModuleType:
+    name = "pixelart_creator.logic.removed_pixels"
+    assert (
+        importlib.util.find_spec(name) is not None
+    ), "logic/removed_pixels.py does not exist"
+    return importlib.import_module(name)
+
+
+def _with_palette(fn, *args, palette, **kwargs):
+    """Call ``fn``, passing ``palette`` only when its signature takes it.
+
+    Without the keyword the call still runs, so the test fails on what the
+    pixels hold and not on a ``TypeError``. The keyword has its own test.
+    """
+    if "palette" in inspect.signature(fn).parameters:
+        kwargs["palette"] = palette
+    return fn(*args, **kwargs)
+
+
+def _assert_takes_palette(fn) -> None:
+    parameter = inspect.signature(fn).parameters.get("palette")
+    assert parameter is not None, f"{fn.__name__} takes no palette"
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is None
 
 
 def _block_buffer(w: int = 6, h: int = 6) -> PixelBuffer:
@@ -313,18 +360,24 @@ def test_sc_l032_4_zero_offset_move_commit_is_noop():
     assert buf == before
 
 
-def test_sc_l032_5_indexed_move_vacates_index_zero():
-    buf = PixelBuffer(4, 4, ColorMode.INDEXED, fill=0)
-    buf.set_pixel(0, 0, 7)
-    buf.set_pixel(1, 0, 7)
-    mask = rect_mask(4, 4, 0, 0, 1, 0)
-    floating = lift_selection(buf, mask, FloatMode.MOVE)
+@pytest.mark.parametrize("case", ["transparent-entry", "none-transparent"])
+def test_sc_l032_5_indexed_move_vacates_with_the_transparent_entry(case):
+    colors, removed, after = CASES[case]
+    palette = Palette(colors)
+    buf = PixelBuffer(4, 4, ColorMode.INDEXED, fill=1)
+    buf.set_pixel(0, 0, 4)
+    buf.set_pixel(1, 0, 4)
+    floating = lift_selection(buf, rect_mask(4, 4, 0, 0, 1, 0), FloatMode.MOVE)
     floating.set_offset(0, 2)
-    commit_floating(buf, floating, target=None).execute()
-    assert buf.get_pixel(0, 0) == 0  # vacated to index 0 (CL-F2)
-    assert buf.get_pixel(1, 0) == 0
-    assert buf.get_pixel(0, 2) == 7
-    assert buf.get_pixel(1, 2) == 7
+    _with_palette(
+        commit_floating, buf, floating, target=None, palette=palette
+    ).execute()
+    assert buf.get_pixel(0, 0) == removed
+    assert buf.get_pixel(1, 0) == removed
+    assert buf.get_pixel(0, 2) == 4
+    assert buf.get_pixel(1, 2) == 4
+    assert palette.colors() == after
+    assert palette.get(removed)[3] == 0
 
 
 def test_sc_l032_move_commit_equals_move_selection_regression():
@@ -594,3 +647,292 @@ def test_property_region_preview_equals_full_slice(
     part = composite_preview(floating, buf, region=region)
     assert part.data.shape == (rh, rw, 4)
     assert np.array_equal(part.data, full.data[ry : ry + rh, rx : rx + rw])
+
+
+# --- REQ-P2-LOGIC-038: an indexed move (OF14) -----------------------------
+# A 6x6 drawing of entry 1 with a 2x2 block of entry 4 at (1,1), moved by (3,3)
+# so that the four origin places are all removed places.
+
+_ORIGIN = ((1, 1), (2, 1), (1, 2), (2, 2))
+_DEST = ((4, 4), (5, 4), (4, 5), (5, 5))
+
+
+def _indexed_block() -> PixelBuffer:
+    buf = PixelBuffer(6, 6, ColorMode.INDEXED, fill=1)
+    for x, y in _ORIGIN:
+        buf.set_pixel(x, y, 4)
+    return buf
+
+
+def _moved(buf, offset=(3, 3), mode=FloatMode.MOVE):
+    floating = lift_selection(buf, _block_mask(), mode)
+    floating.set_offset(*offset)
+    return floating
+
+
+def _commit(buf, floating, palette):
+    return _with_palette(commit_floating, buf, floating, target=None, palette=palette)
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [move_selection, commit_floating, composite_preview, destination_is_empty],
+    ids=lambda fn: fn.__name__,
+)
+def test_req_p2_logic_038_the_move_functions_take_a_palette(fn):
+    _assert_takes_palette(fn)
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_l032_1_indexed_move_commit_vacates_origin_and_stamps(case):
+    colors, removed, _after = CASES[case]
+    buf = _indexed_block()
+    _commit(buf, _moved(buf), Palette(colors)).execute()
+    assert [buf.get_pixel(x, y) for x, y in _ORIGIN] == [removed] * 4
+    assert [buf.get_pixel(x, y) for x, y in _DEST] == [4] * 4
+
+
+@pytest.mark.parametrize("case", ["transparent-entry", "full"])
+def test_sc_l032_3_move_that_adds_no_entry_is_one_pixeledit(case):
+    colors, _removed, _after = CASES[case]
+    buf = _indexed_block()
+    cmd = _commit(buf, _moved(buf), Palette(colors))
+    assert isinstance(cmd, history.PixelEdit)
+
+
+def test_sc_l032_3_move_that_adds_the_entry_is_one_command_carrying_it():
+    rp = _removed_pixels()
+    buf = _indexed_block()
+    palette = Palette(OPAQUE6)
+    cmd = _commit(buf, _moved(buf), palette)
+    assert isinstance(cmd, rp.PaletteEntryCommand)
+    assert palette.colors() == OPAQUE6  # unapplied
+    assert buf == _indexed_block()
+
+
+@pytest.mark.parametrize(
+    "colors, removed",
+    [
+        (CLEAR_AT_5, 5),
+        (OPAQUE6 + [TRANSPARENT], 6),
+        (OPAQUE6[:2] + [TRANSPARENT] + OPAQUE6[2:] + [TRANSPARENT], 2),
+    ],
+    ids=["one-entry", "last-entry", "lowest-of-two"],
+)
+def test_sc_l038_1_removed_place_takes_the_palettes_transparent_entry(colors, removed):
+    buf = _indexed_block()
+    palette = Palette(colors)
+    _commit(buf, _moved(buf), palette).execute()
+    assert [buf.get_pixel(x, y) for x, y in _ORIGIN] == [removed] * 4
+    assert palette.colors() == colors
+
+
+def test_sc_l038_2_move_adds_one_entry_and_one_undo_removes_both():
+    buf = _indexed_block()
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    cmd = _commit(buf, _moved(buf), palette)
+    cmd.execute()
+    done = buf.copy()
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    assert [buf.get_pixel(x, y) for x, y in _ORIGIN] == [6] * 4
+    cmd.undo()
+    assert buf == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert buf == done and palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+def test_sc_l038_3_full_palette_move_takes_colour_zero():
+    buf = _indexed_block()
+    before = buf.copy()
+    palette = Palette(FULL)
+    cmd = _commit(buf, _moved(buf), palette)
+    cmd.execute()
+    assert [buf.get_pixel(x, y) for x, y in _ORIGIN] == [0] * 4
+    assert palette.colors() == FULL
+    cmd.undo()
+    assert buf == before and palette.colors() == FULL
+
+
+@pytest.mark.parametrize(
+    "mode, offset",
+    [(FloatMode.COPY, (3, 3)), (FloatMode.MOVE, (0, 0))],
+    ids=["copy", "zero-offset-move"],
+)
+def test_sc_l038_4_operation_that_removes_nothing_adds_no_entry(mode, offset):
+    buf = _indexed_block()
+    palette = Palette(OPAQUE6)
+    _commit(buf, _moved(buf, offset, mode), palette).execute()
+    assert palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_l038_5_preview_shows_removed_places_and_changes_nothing(case):
+    colors, removed, _after = CASES[case]
+    buf = _indexed_block()
+    before = buf.copy()
+    palette = Palette(colors)
+    floating = _moved(buf)
+    preview = _with_palette(composite_preview, floating, buf, palette=palette)
+    part = _with_palette(
+        composite_preview, floating, buf, region=(1, 1, 2, 2), palette=palette
+    )
+    assert [preview.get_pixel(x, y) for x, y in _ORIGIN] == [removed] * 4
+    assert [preview.get_pixel(x, y) for x, y in _DEST] == [4] * 4
+    assert part.data.tolist() == [[removed, removed], [removed, removed]]
+    # Cancel: the float is dropped, nothing was written and no entry was added.
+    assert buf == before
+    assert palette.colors() == colors
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda f, buf: commit_floating(buf, f, target=None),
+        lambda f, buf: move_selection(buf, f.mask(), 3, 3, target=None),
+        lambda f, buf: composite_preview(f, buf),
+        lambda f, buf: destination_is_empty(f, buf),
+    ],
+    ids=["commit", "move", "preview", "predicate"],
+)
+def test_req_p2_logic_038_indexed_move_without_a_palette_raises(operation):
+    rp = _removed_pixels()
+    buf = _indexed_block()
+    with pytest.raises(rp.RemovedPixelError):
+        operation(_moved(buf), buf)
+
+
+def test_req_p2_logic_038_indexed_copy_needs_no_palette_to_preview_or_commit():
+    buf = _indexed_block()
+    floating = _moved(buf, mode=FloatMode.COPY)
+    preview = composite_preview(floating, buf)
+    commit_floating(buf, floating, target=None).execute()
+    assert preview == buf
+    assert [buf.get_pixel(x, y) for x, y in _ORIGIN] == [4] * 4
+
+
+# --- REQ-P2-LOGIC-037: the predicate, by name (CL-F10) --------------------
+
+
+def _is_empty_over(colors, value, mode, odd_one=None) -> bool:
+    """Lift the 2x2 block and ask about a destination filled with ``value``."""
+    buf = _indexed_block()
+    for x, y in _DEST:
+        buf.set_pixel(x, y, value)
+    if odd_one is not None:
+        buf.set_pixel(*_DEST[0], odd_one)
+    return _with_palette(
+        destination_is_empty,
+        _moved(buf, mode=mode),
+        buf,
+        palette=Palette(colors),
+    )
+
+
+@pytest.mark.parametrize("mode", list(FloatMode), ids=lambda m: m.name.lower())
+@pytest.mark.parametrize(
+    "colors, clear",
+    [([TRANSPARENT] + OPAQUE6, 0), (OPAQUE6 + [TRANSPARENT], 6)],
+    ids=["clear-entry-first", "clear-entry-last"],
+)
+def test_sc_l037_7_pixel_on_an_alpha_zero_entry_is_empty(colors, clear, mode):
+    assert _is_empty_over(colors, clear, mode) is True
+
+
+@pytest.mark.parametrize("mode", list(FloatMode), ids=lambda m: m.name.lower())
+def test_sc_l037_8_pixel_on_opaque_entry_zero_is_content(mode):
+    colors = OPAQUE6 + [TRANSPARENT]
+    assert _is_empty_over(colors, 6, mode, odd_one=0) is False
+
+
+@pytest.mark.parametrize("mode", list(FloatMode), ids=lambda m: m.name.lower())
+@pytest.mark.parametrize("colors", [OPAQUE6, FULL], ids=["not-full", "full"])
+def test_sc_l037_9_without_a_transparent_entry_entry_zero_is_content(colors, mode):
+    assert _is_empty_over(colors, 0, mode) is False
+
+
+@pytest.mark.parametrize("colors", [OPAQUE6, CLEAR_AT_5], ids=["opaque", "clear"])
+def test_sc_l037_2_indexed_number_with_no_entry_is_content(colors):
+    assert _is_empty_over(colors, 200, FloatMode.MOVE) is False
+
+
+# --- ADR-0081 D1: the entry comes only with a removed place (W931) --------
+# Every pixel holds 6, the number the new entry of OPAQUE6 takes: a move then
+# removes places without writing a single new number.
+
+
+def _all_new_number() -> PixelBuffer:
+    return PixelBuffer(6, 6, ColorMode.INDEXED, fill=len(OPAQUE6))
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda buf, palette: _commit(buf, _moved(buf), palette),
+        lambda buf, palette: move_selection(
+            buf, _block_mask(), 3, 3, target=None, palette=palette
+        ),
+    ],
+    ids=["commit", "move"],
+)
+def test_adr_0081_d1_move_over_pixels_holding_the_new_number_adds_the_entry(build):
+    buf = _all_new_number()
+    palette = Palette(OPAQUE6)
+    cmd = build(buf, palette)
+    assert buf == _all_new_number() and palette.colors() == OPAQUE6  # unapplied
+    cmd.execute()
+    assert buf == _all_new_number()
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    cmd.undo()
+    assert buf == _all_new_number() and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert buf == _all_new_number()
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+@pytest.mark.parametrize(
+    "mode, offset",
+    [(FloatMode.COPY, (3, 3)), (FloatMode.MOVE, (0, 0))],
+    ids=["copy", "zero-offset-move"],
+)
+def test_sc_l038_4_nothing_removed_over_the_new_number_adds_no_entry(mode, offset):
+    buf = _all_new_number()
+    palette = Palette(OPAQUE6)
+    cmd = _commit(buf, _moved(buf, offset, mode), palette)
+    cmd.execute()
+    assert buf == _all_new_number() and palette.colors() == OPAQUE6
+    cmd.undo()
+    assert buf == _all_new_number() and palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize("mode", list(FloatMode), ids=lambda m: m.name.lower())
+def test_sc_l038_4_rgba_commit_with_a_palette_is_not_wrapped(mode):
+    buf = _block_buffer()
+    palette = Palette(OPAQUE6)
+    cmd = _commit(buf, _moved(buf, mode=mode), palette)
+    assert isinstance(cmd, history.PixelEdit)
+    cmd.execute()
+    assert palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda f, buf: commit_floating(buf, f, target=None),
+        lambda f, buf: move_selection(buf, f.mask(), 0, 0, target=None),
+        lambda f, buf: composite_preview(f, buf),
+    ],
+    ids=["commit", "move", "preview"],
+)
+def test_adr_0081_d2_zero_offset_indexed_move_without_a_palette_raises(operation):
+    rp = _removed_pixels()
+    buf = _indexed_block()
+    with pytest.raises(rp.RemovedPixelError):
+        operation(_moved(buf, (0, 0)), buf)
+
+
+def test_adr_0081_d2_question_about_a_copy_onto_a_pixel_needs_the_palette():
+    rp = _removed_pixels()
+    buf = _indexed_block()
+    with pytest.raises(rp.RemovedPixelError):
+        destination_is_empty(_moved(buf, mode=FloatMode.COPY), buf)

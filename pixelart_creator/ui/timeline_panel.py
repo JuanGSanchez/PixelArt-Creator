@@ -220,7 +220,9 @@ class Timeline_Panel(QWidget):
                 self._strip.addItem(item)
             self._strip.setCurrentRow(self._active_index)
         self._updating = False
-        self._grid.rebuild()
+        # Frame ops and undo/redo move the active frame here, not in the grid,
+        # so the grid is handed the index rather than left to reuse its own.
+        self._grid.set_active_frame(self._active_index)
         self._sync_duration_spin()
         self._update_actions()
 

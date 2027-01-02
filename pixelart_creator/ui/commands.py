@@ -34,14 +34,20 @@ from __future__ import annotations
 from typing import Callable, Optional, Sequence
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QUndoCommand
+from PySide6.QtGui import QUndoCommand, QUndoStack
 
 from pixelart_creator.logic.asset_catalog import AssetDescriptor
 from pixelart_creator.logic.asset_tags import TagOp
 from pixelart_creator.logic.branch_recording import inverse_traces
-from pixelart_creator.logic.document import Document, Layer, iter_layers
+from pixelart_creator.logic.document import (
+    Document,
+    Layer,
+    LayerNode,
+    iter_layers,
+    iter_masked_nodes,
+)
 from pixelart_creator.logic.edit_trace import EditTrace
-from pixelart_creator.logic.history import Command, PixelEdit
+from pixelart_creator.logic.history import Command
 from pixelart_creator.logic.pixel_buffer import PixelBuffer
 
 #: Called with the dirty rect (scene/pixel coords) after every apply/revert so
@@ -123,7 +129,10 @@ def _fire_record_trace(
 
 
 class PaintCommand(QUndoCommand):
-    """A single undoable stroke: one :class:`PixelEdit`, one dirty rect (CL-9).
+    """A single undoable stroke: one pixel command, one dirty rect (CL-9).
+
+    The command is a :class:`PixelEdit`, or a ``PaletteEntryCommand`` around one
+    when the operation also adds the transparent entry (REQ-P2-LOGIC-038).
 
     The ``edit`` has already been applied to its buffer by ``record_edit`` (it
     was built with ``execute=False`` semantics), so the first ``redo()`` — which
@@ -131,7 +140,7 @@ class PaintCommand(QUndoCommand):
     subsequent redos (after an undo) re-run ``execute()``.
 
     Args:
-        edit: The reversible pixel edit to bridge.
+        edit: The reversible pixel command to bridge.
         refresh: Callback repainting the dirty rect (D5); receives ``dirty_rect``.
         dirty_rect: Bounding rect of the changed pixels, in scene/pixel coords.
         text: Undo-menu label; defaults to the edit's own label.
@@ -146,7 +155,7 @@ class PaintCommand(QUndoCommand):
 
     def __init__(
         self,
-        edit: PixelEdit,
+        edit: Command,
         refresh: RefreshCallback,
         dirty_rect: QRectF,
         text: str = "",
@@ -156,7 +165,7 @@ class PaintCommand(QUndoCommand):
         record_trace: Optional[RecordTraceCallback] = None,
         document: Optional[Document] = None,
     ) -> None:
-        """Bridge a pre-applied :class:`PixelEdit` to one ``QUndoCommand``.
+        """Bridge a pre-applied pixel command to one ``QUndoCommand``.
 
         Args:
             record_trace: Optional callback reporting this edit's
@@ -240,6 +249,8 @@ class LogicCommand(QUndoCommand):
             edits pass a full-buffer refresh.
         text: Undo-menu label; defaults to the command's own label.
         parent: Optional parent command (macro support).
+        checkpoint_id: The id of the checkpoint taken for this step, set for a
+            colour-mode conversion and ``None`` otherwise.
     """
 
     def __init__(
@@ -251,6 +262,7 @@ class LogicCommand(QUndoCommand):
         *,
         record_trace: Optional[RecordTraceCallback] = None,
         document: Optional[Document] = None,
+        checkpoint_id: Optional[int] = None,
     ) -> None:
         """Bridge an unapplied logic :class:`Command` to one ``QUndoCommand``.
 
@@ -267,6 +279,7 @@ class LogicCommand(QUndoCommand):
         self._rebind = rebind
         self._record_trace = record_trace
         self._document = document
+        self.checkpoint_id = checkpoint_id
 
     def bind_recording(
         self,
@@ -665,15 +678,17 @@ class CanvasResizeCommand(QUndoCommand):
     """One ``QUndoCommand`` for a whole-document canvas resize (F3, F1/FIX-05).
 
     Wraps :meth:`~pixelart_creator.logic.document.Document.resize_canvas`,
-    which already resizes every layer/mask buffer in every frame (a
-    non-destructive crop/pad) and updates ``Document.width``/``height``.
-    ``resize_canvas`` **replaces** each ``Layer.buffer``/``Layer.mask`` with a
-    new :class:`~pixelart_creator.logic.pixel_buffer.PixelBuffer` rather than
+    which resizes every layer buffer and every layer and group mask in every
+    frame (a non-destructive crop/pad) and updates ``Document.width``/``height``.
+    ``resize_canvas`` **replaces** each of those buffers with a new
+    :class:`~pixelart_creator.logic.pixel_buffer.PixelBuffer` rather than
     returning an inverse, so a second ``resize_canvas`` call back to the old
     dimensions would not be a true undo — a resize that crops content cannot
     be reversed by growing back (the cropped pixels are gone). This bridge
-    therefore snapshots every frame's ``(layer, buffer, mask)`` triple via the
-    public :func:`~pixelart_creator.logic.document.iter_layers` walk **before**
+    therefore snapshots, for every frame, each layer's buffer (via the public
+    :func:`~pixelart_creator.logic.document.iter_layers` walk) and each masked
+    layer's or group's mask (via
+    :func:`~pixelart_creator.logic.document.iter_masked_nodes`) **before**
     the first ``redo()`` and restores those exact objects on ``undo()`` — a
     byte-exact revert regardless of whether the resize grew or cropped the
     canvas. No domain maths lives here (Article I / S11): the reversible logic
@@ -730,10 +745,13 @@ class CanvasResizeCommand(QUndoCommand):
         self._rebind = rebind
         self._old_width = document.width
         self._old_height = document.height
-        self._snapshot: list[tuple[Layer, PixelBuffer, Optional[PixelBuffer]]] = []
+        self._buffers: list[tuple[Layer, PixelBuffer]] = []
+        self._masks: list[tuple[LayerNode, Optional[PixelBuffer]]] = []
         for frame in document.frames:
             for layer in iter_layers(frame.layers):
-                self._snapshot.append((layer, layer.buffer, layer.mask))
+                self._buffers.append((layer, layer.buffer))
+            for node in iter_masked_nodes(frame.layers):
+                self._masks.append((node, node.mask))
         document.resize_canvas(
             new_width, new_height, offset_x=offset_x, offset_y=offset_y
         )
@@ -753,13 +771,157 @@ class CanvasResizeCommand(QUndoCommand):
         self._rebind()
 
     def undo(self) -> None:
-        """Restore every layer/mask's exact prior buffer, then rebind."""
-        for layer, buffer, mask in self._snapshot:
+        """Restore every layer buffer and every mask exactly, then rebind."""
+        for layer, buffer in self._buffers:
             layer.buffer = buffer
-            layer.mask = mask
+        for node, mask in self._masks:
+            node.mask = mask
         self._document.width = self._old_width
         self._document.height = self._old_height
         for frame_index in range(len(self._document.frames)):
             self._document.invalidate_caches(frame_index=frame_index)
         self._applied = False
         self._rebind()
+
+
+class CheckpointJumpCommand(QUndoCommand):
+    """One ``QUndoCommand`` per jump back to a checkpoint (REQ-P6-UI-037).
+
+    It keeps the decoded checkpoint as a document of its own, and ``redo()`` and
+    ``undo()`` both make the one exchange of the two documents' content
+    (:meth:`~pixelart_creator.logic.document.Document.exchange_state`), so the
+    objects older steps act on come back with an undo. Nothing is decoded again.
+
+    Args:
+        document: The document on screen.
+        target: The checkpoint decoded for this jump alone.
+        checkpoint_id: The id of the checkpoint jumped to.
+        rebind: Callback (no args) binding every surface to the document again.
+        text: Undo-menu label; the caller supplies a translatable label.
+        parent: Optional parent command.
+    """
+
+    def __init__(
+        self,
+        document: Document,
+        target: Document,
+        checkpoint_id: int,
+        rebind: RebindCallback,
+        text: str = "",
+        parent: Optional[QUndoCommand] = None,
+    ) -> None:
+        """Keep the two documents; nothing changes until ``redo()``."""
+        super().__init__(text, parent)
+        self._document = document
+        self._other = target
+        self._rebind = rebind
+        self.checkpoint_id = checkpoint_id
+
+    def held_bytes(self) -> int:
+        """Return the bytes of the drawing kept off screen.
+
+        While the jump is applied that is the drawing as it was before it.
+        """
+        return self._other.content_bytes()
+
+    def redo(self) -> None:
+        """Put the checkpoint's content on screen."""
+        self._exchange()
+
+    def undo(self) -> None:
+        """Put back the content the jump replaced."""
+        self._exchange()
+
+    def _exchange(self) -> None:
+        self._document.exchange_state(self._other)
+        self._rebind()
+
+
+class _Kept_Step(QUndoCommand):
+    """A step added again after older steps were removed from its stack.
+
+    It holds the Python command objects, whose own ``redo``/``undo`` still work
+    after Qt has deleted their C++ side with the cleared stack. The parts of a
+    Qt macro are held in order; the macro object itself cannot be kept.
+
+    Args:
+        parts: The command objects of the step, in the order they are applied.
+        text: The step's undo text.
+    """
+
+    def __init__(self, parts: Sequence[QUndoCommand], text: str) -> None:
+        """Hold the parts, which are applied already."""
+        super().__init__(text)
+        self.parts = tuple(parts)
+        self._applied = True
+
+    @property
+    def checkpoint_id(self) -> Optional[int]:
+        """The checkpoint of a kept conversion or jump, else ``None``."""
+        if len(self.parts) != 1:
+            return None
+        return getattr(self.parts[0], "checkpoint_id", None)
+
+    def redo(self) -> None:
+        """Apply the parts again, except on the push that adds the step."""
+        if self._applied:
+            self._applied = False
+            return
+        for part in self.parts:
+            part.redo()
+
+    def undo(self) -> None:
+        """Revert the parts, last first."""
+        for part in reversed(self.parts):
+            part.undo()
+
+
+def entry_of(command: QUndoCommand) -> QUndoCommand:
+    """Return the command a stack entry stands for, inside a kept step or not."""
+    if isinstance(command, _Kept_Step) and len(command.parts) == 1:
+        return command.parts[0]
+    return command
+
+
+def _parts_of(command: QUndoCommand) -> list[QUndoCommand]:
+    """Return the command objects that make up one stack entry."""
+    if isinstance(command, _Kept_Step):
+        return list(command.parts)
+    if type(command) is not QUndoCommand:
+        return [command]
+    # A Qt macro.
+    parts: list[QUndoCommand] = []
+    for number in range(command.childCount()):
+        parts.extend(_parts_of(command.child(number)))
+    return parts
+
+
+def drop_oldest_entries(stack: QUndoStack, count: int) -> None:
+    """Remove the ``count`` oldest steps of ``stack``, every step being applied.
+
+    The stack is cleared and each step that stays is added again. Its signals
+    are off for the whole of it, so no listener takes the additions for new
+    edits. The saved position moves down with the steps, or is given up when it
+    was among the removed ones. The document is not touched.
+
+    Args:
+        stack: A stack with nothing to redo.
+        count: How many steps to remove, at most ``stack.count()``.
+    """
+    clean = stack.cleanIndex()
+    saved = clean - count if clean >= count else None
+    kept = [
+        (_parts_of(stack.command(position)), stack.text(position))
+        for position in range(count, stack.count())
+    ]
+    blocked = stack.blockSignals(True)
+    try:
+        stack.clear()
+        for parts, text in kept:
+            stack.push(_Kept_Step(parts, text))
+            if stack.index() == saved:
+                stack.setClean()
+        if saved is None:
+            stack.resetClean()
+    finally:
+        stack.blockSignals(blocked)

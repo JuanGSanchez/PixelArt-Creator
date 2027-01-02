@@ -13,7 +13,11 @@ command has been discarded by a push-after-undo are dropped **at the moment
 of the discard** via
 :func:`~pixelart_creator.logic.timelapse.drop_discarded` (REQ-P9-LOGIC-017) —
 load-bearing for every later verdict, not merely for the user notice
-(plan §8.2).
+(plan §8.2). Undo steps removed from the **start** of the history are not
+visible in the stack's signals, so the host reports them with
+:meth:`Timelapse_Controls.steps_removed`. While an opened recording is shown,
+no frame is dropped for either reason: its frames do not refer to the live
+history.
 
 **Historical replay (D-12).** Play/pause/stop, an absolute seek, a speed
 selector (:data:`~pixelart_creator.logic.constants.TIMELAPSE_PLAYBACK_SPEEDS`)
@@ -150,9 +154,11 @@ session — the one hole this shape has, closed by construction.
 from __future__ import annotations
 
 import secrets
+import weakref
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import (
@@ -189,6 +195,7 @@ from pixelart_creator.logic.timelapse import (
     TimelapseFrame,
     TimelapseSession,
     drop_discarded,
+    drop_removed_steps,
     new_session,
     reconstructability,
     record_frame,
@@ -223,8 +230,8 @@ class Timelapse_Controls(QWidget):
     #: Emitted ``True`` while document edits must be refused (playing or
     #: paused mid-sequence), ``False`` once playback stops or completes.
     playbackEditLockChanged = Signal(bool)
-    #: Emitted with the number of frames dropped by a discarded branch
-    #: (REQ-P9-UI-021), once per occurrence.
+    #: Emitted with the number of frames dropped by a discarded branch or by
+    #: removed undo steps (REQ-P9-UI-021), once per occurrence.
     framesDropped = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -244,6 +251,13 @@ class Timelapse_Controls(QWidget):
         self._session: TimelapseSession = new_session(recording_id=self._recording_id)
         self._recording = False
         self._stack: Optional[QUndoStack] = None
+        #: The plain-function slot connected to the bound stack's
+        #: ``indexChanged``: kept so :meth:`bind_undo_stack` can disconnect
+        #: exactly it. It reaches this widget only through a weak reference,
+        #: so the stack never holds a bound method of this widget (a bound
+        #: method connected to a stack the widget does not own is a teardown
+        #: hazard; a plain function is the measured-safe shape).
+        self._index_slot: Optional[Callable[[int], None]] = None
         self._document_getter: Optional[DocumentGetter] = None
         self._renderer: Optional[Renderer] = None
         self._last_index = 0
@@ -307,7 +321,11 @@ class Timelapse_Controls(QWidget):
             else 0
         )
         self._reason_label = QLabel(self)
+        #: The numbers shown by the frames-dropped notice, one per reason:
+        #: replaced edits, and undo steps removed by a jump. Both are kept so
+        #: a language change can say them again.
         self._dropped_notice: Optional[int] = None
+        self._removed_notice: Optional[int] = None
         self._reason_label.setWordWrap(True)
 
         controls = QHBoxLayout()
@@ -351,15 +369,30 @@ class Timelapse_Controls(QWidget):
         self._on_stop()
         if self._stack is not None:
             try:
-                self._stack.indexChanged.disconnect(self._on_stack_index_changed)
+                if self._index_slot is not None:
+                    self._stack.indexChanged.disconnect(self._index_slot)
             except RuntimeError, TypeError:
                 pass
+        self._index_slot = None
         self._stack = stack
         self._document_getter = document_getter
         self._active_document_id = document_id
         self._last_index = stack.index() if stack is not None else 0
         if stack is not None:
-            stack.indexChanged.connect(self._on_stack_index_changed)
+            # Never connect a bound method of this widget to a stack it
+            # does not own (teardown hazard). A plain function that holds
+            # only a weak reference to the widget is the measured-safe shape.
+            widget_ref = weakref.ref(self)
+
+            def _forward_index_change(index: int) -> None:
+                widget = widget_ref()
+                # A plain function is not auto-disconnected when the C++
+                # object dies, so test validity too.
+                if widget is not None and shiboken6.isValid(widget):
+                    widget._on_stack_index_changed(index)
+
+            self._index_slot = _forward_index_change
+            stack.indexChanged.connect(_forward_index_change)
         self._update_play_availability()
 
     def set_renderer(self, renderer: Optional[Renderer]) -> None:
@@ -405,21 +438,24 @@ class Timelapse_Controls(QWidget):
         # would be meaningless once rebound to an unrelated document. Gate
         # exactly like the recording check below: only judge discards while
         # this session's own document (or no document yet) is active.
-        if self._document_id is None or self._active_document_id == self._document_id:
+        if self._is_session_document_active():
             if forward:
                 self._evict_stale_identities(index)
             # REQ-P9-LOGIC-022(c)/(e); plan §10.2: removal is decided by
             # identity — the surviving set is this session's own live
             # index -> identity map, never a position or count boundary.
-            before = len(self._session.frames)
-            self._session = drop_discarded(
-                self._session, frozenset(self._id_at_index.values())
-            )
-            dropped = before - len(self._session.frames)
+            # An opened recording is not judged against the live history.
+            if self._payload is None:
+                before = len(self._session.frames)
+                self._session = drop_discarded(
+                    self._session, frozenset(self._id_at_index.values())
+                )
+                dropped = before - len(self._session.frames)
             if dropped:
                 self.framesDropped.emit(dropped)
                 self._dropped_notice = dropped
-                self._set_reason_text(self._dropped_text(dropped))
+                self._removed_notice = None
+                self._show_dropped_notice()
                 self._emit_count()
         if (
             self._recording
@@ -429,15 +465,86 @@ class Timelapse_Controls(QWidget):
             self._record_committed(index)
         self._update_play_availability(keep_reason_text=bool(dropped))
 
-    def _dropped_text(self, dropped: int) -> str:
-        """Return the frames-dropped notice for ``dropped`` frames."""
-        notice = self.tr(
-            "%n frame(s) were dropped because the edits they recorded "
-            "were undone and replaced.",
-            "",
-            dropped,
+    def _is_session_document_active(self) -> bool:
+        """Return whether the bound history is the one the session records."""
+        return (
+            self._document_id is None or self._active_document_id == self._document_id
         )
-        return notice
+
+    def steps_removed(self, count: int) -> None:
+        """Follow the removal of the ``count`` oldest steps of the history.
+
+        Called by the host after the removal, during which the bound stack
+        sends no signal (REQ-P9-LOGIC-017). Frames whose state can no longer
+        be reached leave the recording and the rest move down by ``count``;
+        this applies whether or not recording is on. A recording of another
+        document, and an opened recording, lose nothing. The user is told how
+        many frames left (REQ-P9-UI-021). Nothing is recorded.
+
+        Args:
+            count: The number of steps removed from the start of the history.
+
+        Raises:
+            TimelapseError: If ``count`` is not a valid step count for the
+                recorded frames.
+        """
+        removed = 0
+        if self._is_session_document_active():
+            moved = {
+                index - count: frame_id
+                for index, frame_id in self._id_at_index.items()
+                if index >= count
+            }
+            if self._payload is None:
+                before = len(self._session.frames)
+                self._session = drop_removed_steps(
+                    self._session, frozenset(moved.values()), count
+                )
+                removed = before - len(self._session.frames)
+            self._id_at_index = moved
+        if self._stack is not None:
+            self._last_index = self._stack.index()
+        if removed:
+            # A notice from the jump's own push is still pending: keep both.
+            self._removed_notice = removed
+            self._show_dropped_notice()
+            self._emit_count()
+            self.framesDropped.emit(removed)
+        self._update_play_availability(
+            keep_reason_text=self._has_dropped_notice(),
+        )
+
+    def _has_dropped_notice(self) -> bool:
+        """Return whether a frames-dropped notice is showing."""
+        return self._dropped_notice is not None or self._removed_notice is not None
+
+    def _dropped_text(self) -> str:
+        """Return the frames-dropped notice, one sentence per reason."""
+        sentences = []
+        if self._dropped_notice is not None:
+            sentences.append(
+                self.tr(
+                    "%n frame(s) were dropped because the edits they recorded "
+                    "were undone and replaced.",
+                    "",
+                    self._dropped_notice,
+                )
+            )
+        if self._removed_notice is not None:
+            sentences.append(
+                self.tr(
+                    "%n frame(s) left the recording because a jump removed the "
+                    "undo steps they recorded.",
+                    "",
+                    self._removed_notice,
+                )
+            )
+        return "\n".join(sentences)
+
+    def _show_dropped_notice(self) -> None:
+        """Put the frames-dropped notice on the label and make it visible."""
+        self._set_reason_text(self._dropped_text())
+        self._reason_label.setVisible(True)
 
     def _record_committed(self, command_id: int) -> None:
         # Mint the identity (plan §10.1): a per-recording secrets draw beside
@@ -466,7 +573,7 @@ class Timelapse_Controls(QWidget):
             self._record_button.setChecked(False)
             QMessageBox.warning(
                 self,
-                self.tr("Recording stopped"),
+                self.tr("Recording Stopped"),
                 self.tr(
                     "Recording was stopped because it reached the maximum "
                     "number of frames. The frames already recorded are kept. "
@@ -540,7 +647,7 @@ class Timelapse_Controls(QWidget):
                 self._record_button.setChecked(False)
                 QMessageBox.information(
                     self,
-                    self.tr("Different document"),
+                    self.tr("Different Document"),
                     self.tr(
                         "This recording belongs to a different document. Switch "
                         "to that document to resume it, or reset first to start "
@@ -570,7 +677,7 @@ class Timelapse_Controls(QWidget):
         except TimelapseError:
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording could not be saved because a recorded "
                     "state could not be reconstructed from the current history."
@@ -588,7 +695,7 @@ class Timelapse_Controls(QWidget):
             # payload (REQ-P9-DATA-004, SC-D004-4).
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording was not saved because it is too large. "
                     "Nothing was written. Discard some frames and try again."
@@ -605,7 +712,7 @@ class Timelapse_Controls(QWidget):
             # sentence so the two reasons never read alike.
             QMessageBox.warning(
                 self,
-                self.tr("Save failed"),
+                self.tr("Save Failed"),
                 self.tr(
                     "This recording could not be saved. The file could not be "
                     "written, or its data could not be encoded."
@@ -690,7 +797,7 @@ class Timelapse_Controls(QWidget):
             # sentence.
             QMessageBox.warning(
                 self,
-                self.tr("Open failed"),
+                self.tr("Open Failed"),
                 self.tr(
                     "This file could not be opened. It is missing, unreadable, "
                     "or not a valid timelapse recording."
@@ -828,6 +935,7 @@ class Timelapse_Controls(QWidget):
         if keep_reason_text:
             return
         self._dropped_notice = None
+        self._removed_notice = None
         self._set_reason_text(reason or "")
         self._reason_label.setVisible(reason is not None)
 
@@ -842,7 +950,7 @@ class Timelapse_Controls(QWidget):
             reason = self._play_refusal()
             if reason is not None:
                 self._play_button.setChecked(False)
-                QMessageBox.information(self, self.tr("Cannot play"), reason)
+                QMessageBox.information(self, self.tr("Cannot Play"), reason)
                 return
             try:
                 self._rendered_frames = self._render_all()
@@ -850,7 +958,7 @@ class Timelapse_Controls(QWidget):
                 self._play_button.setChecked(False)
                 QMessageBox.warning(
                     self,
-                    self.tr("Playback failed"),
+                    self.tr("Playback Failed"),
                     self.tr("This recording could not be replayed."),
                 )
                 return
@@ -1004,8 +1112,8 @@ class Timelapse_Controls(QWidget):
 
     def _retranslate_reason(self) -> None:
         """Re-render the reason text in the new language, state unchanged."""
-        if self._dropped_notice is not None:
-            self._set_reason_text(self._dropped_text(self._dropped_notice))
+        if self._has_dropped_notice():
+            self._set_reason_text(self._dropped_text())
         elif self._reason_label.text():
             reason = self._play_refusal()
             if reason is not None:

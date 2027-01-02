@@ -4,21 +4,29 @@
 
 The on-disk format is JSON with zlib+base64-compressed pixel data. Loading is
 defensive per the security gate: every field is type- and bounds-checked, pixel
-payloads are size-validated against the declared geometry, and nothing is
+payloads are size-validated against the declared geometry (the one exception: a
+group mask that is not the canvas size is removed and reported), and nothing is
 ``eval``/``exec``'d. Paths are built with :mod:`pathlib` for portability.
 """
 
 from __future__ import annotations
 
 import base64
-import json
 import math
+import os
 import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from pixelart_creator.data.atomic_write import write_bytes_atomically
+from pixelart_creator.data.json_text import (
+    JsonNestingError,
+    JsonTextError,
+    encode_json,
+    read_json_file,
+)
 from pixelart_creator.logic.animation import (
     AnimationError,
     FrameTag,
@@ -101,6 +109,44 @@ _MAX_DECOMPRESSED_BYTES = MAX_CANVAS_WIDTH * MAX_CANVAS_HEIGHT * 4
 
 class ProjectIOError(ValueError):
     """Raised when a project cannot be serialised or is malformed on load."""
+
+
+#: Why the save-time check refused a project (the English text of the reason).
+SAVE_CHECK_REFUSED_REASON = (
+    "The project could not be opened again in its current state, so it was not saved."
+)
+
+
+class ProjectSaveCheckError(ProjectIOError):
+    """Raised by a save whose file the product could not open; nothing is written."""
+
+
+_ONE_GROUP_MASK_REMOVED = (
+    "The mask of this group did not match the canvas size and was removed:\n{names}"
+)
+_GROUP_MASKS_REMOVED = (
+    "The masks of these {count} groups did not match the canvas size "
+    "and were removed:\n{names}"
+)
+
+
+def group_masks_removed_message(names: Sequence[str]) -> str:
+    """Return the English text saying which groups lost their mask on opening.
+
+    Args:
+        names: The names the loader reported through ``removed_group_masks``.
+
+    Returns:
+        The singular text for one name, the plural text for more, each followed
+        by the names, one per line, with no line break at the end.
+
+    Raises:
+        ValueError: If ``names`` is empty.
+    """
+    if not names:
+        raise ValueError("no group mask was removed")
+    template = _ONE_GROUP_MASK_REMOVED if len(names) == 1 else _GROUP_MASKS_REMOVED
+    return template.format(count=len(names), names="\n".join(names))
 
 
 # --------------------------------------------------------------------------- #
@@ -192,7 +238,15 @@ def _serialise_tileset(tileset: Tileset) -> Dict[str, Any]:
 
 
 def _serialise_tilemap_layer(layer: TilemapLayer) -> Dict[str, Any]:
-    """Serialise one tilemap layer (display + logical chunks; auto-tile ruleset)."""
+    """Serialise one tilemap layer (display + logical chunks; auto-tile ruleset).
+
+    The logical plane is written whenever the layer has an auto-tile ruleset
+    or the plane holds at least one painted chunk. Switching auto-tile off
+    leaves the plane in memory, so it must reach the file as well; the ruleset
+    key is still written only while a ruleset is set. A plane that holds no
+    chunk (all-zero chunks are dropped by the grid) writes no key, so a layer
+    that never had auto-tile serialises exactly as before.
+    """
     out: Dict[str, Any] = {
         "name": layer.name,
         "visible": layer.visible,
@@ -207,10 +261,12 @@ def _serialise_tilemap_layer(layer: TilemapLayer) -> Dict[str, Any]:
             "terrain_gid": layer.autotile.terrain_gid,
             "frame_gids": list(layer.autotile.frame_gids),
         }
-        out["logical_chunks"] = [
-            {"cx": cx, "cy": cy, "data": _encode_u32(chunk)}
-            for (cx, cy), chunk in layer._logical_chunk_items()
-        ]
+    logical = [
+        {"cx": cx, "cy": cy, "data": _encode_u32(chunk)}
+        for (cx, cy), chunk in layer._logical_chunk_items()
+    ]
+    if layer.autotile is not None or logical:
+        out["logical_chunks"] = logical
     return out
 
 
@@ -330,13 +386,111 @@ def save_project(
     ``reference_set`` and ``decisions`` are forwarded to :func:`serialize` unchanged —
     see its docstring for why each is a caller-supplied argument rather than a
     :class:`Document` field.
+
+    The file is replaced whole or not at all, and only after the bytes written to
+    disk have been read back and accepted by the loader
+    (``REQ-PSI-DATA-001``, ``REQ-PSI-DATA-002``).
+
+    The folder shows the name written afterwards, also where it listed the
+    same file in other letter case, anywhere in the name
+    (``REQ-PSI-DATA-006``). A name that cannot be changed is no failure: the
+    project is saved and the folder goes on showing the earlier name.
+
+    Returns:
+        The file name that was saved, as :func:`project_file_path` gives it.
+
+    Raises:
+        ProjectSaveCheckError: If the project would not open again, including
+            one nested deeper than the limit. Nothing is replaced or created.
+        ProjectIOError: If the project cannot be serialised.
+        OSError: If the file cannot be written, as raised by the operating
+            system.
+        ValueError: If ``path`` cannot name a file.
+    """
+    target = project_file_path(path)
+    try:
+        data = encode_json(
+            serialize(document, reference_set=reference_set, decisions=decisions)
+        ).encode("utf-8")
+    except (JsonNestingError, RecursionError) as exc:
+        raise ProjectSaveCheckError(SAVE_CHECK_REFUSED_REASON) from exc
+    except JsonTextError as exc:
+        raise ProjectIOError(f"cannot write {target}: {exc}") from exc
+    write_bytes_atomically(target, data, verify=_check_saved_file)
+    _show_name_written(target)
+    return target
+
+
+def _show_name_written(target: Path) -> None:
+    """Make the folder show the name of the file just written.
+
+    A file system that does not tell letter case apart may keep the name the
+    file had before it was replaced. A listed name that is another file is left
+    alone.
+
+    Args:
+        target: The file the project has just been written to.
+    """
+    folder = target.parent
+    try:
+        listed = os.listdir(folder)
+        if target.name in listed:
+            return
+        for name in listed:
+            if name.casefold() != target.name.casefold():
+                continue
+            if os.path.samefile(folder / name, target):
+                os.rename(folder / name, target)
+                return
+    except OSError:
+        # The project is already saved whole, so this is not a failed save:
+        # the folder goes on showing the earlier name.
+        pass
+
+
+def project_file_path(path: Union[str, Path]) -> Path:
+    """Return the file that saving a project to ``path`` writes.
+
+    A name ending in ``.pixproj``, in any letter case, gets the ending
+    ``.pixproj``; any other name keeps all of itself and gets ``.pixproj``
+    appended (``REQ-PSI-DATA-006``).
+
+    Args:
+        path: The name the project is to be saved to.
+
+    Returns:
+        The path of the project file.
+
+    Raises:
+        ValueError: If ``path`` has no file name.
     """
     target = Path(path)
-    if target.suffix != FILE_SUFFIX:
-        target = target.with_suffix(FILE_SUFFIX)
-    payload = serialize(document, reference_set=reference_set, decisions=decisions)
-    target.write_text(json.dumps(payload), encoding="utf-8")
-    return target
+    name = target.name
+    if name.lower().endswith(FILE_SUFFIX):
+        name = name[: -len(FILE_SUFFIX)]
+    return target.with_name(name + FILE_SUFFIX)
+
+
+def _check_saved_file(written: Path) -> None:
+    """Refuse a written project that the loader would not open.
+
+    A file that cannot be read, or memory running out, says nothing about the
+    project and is passed on as it is.
+
+    A file the loader would open only by removing a group mask is refused too:
+    it would not reopen as the project that was saved.
+    """
+    removed: List[str] = []
+    try:
+        _deserialize_project_bundle(
+            read_json_file(written), removed_group_masks=removed
+        )
+    except OSError, MemoryError:
+        raise
+    except Exception as exc:  # any refusal of the loader, known today or not
+        raise ProjectSaveCheckError(SAVE_CHECK_REFUSED_REASON) from exc
+    if removed:
+        raise ProjectSaveCheckError(SAVE_CHECK_REFUSED_REASON)
 
 
 # --------------------------------------------------------------------------- #
@@ -525,9 +679,8 @@ def parse_asset_edit_decisions(value: Any) -> AssetEditDecisions:
         raise ProjectIOError(str(exc)) from exc
 
 
-def _decode_buffer(
-    encoded: str, width: int, height: int, mode: ColorMode
-) -> PixelBuffer:
+def _inflate_payload(encoded: str) -> bytes:
+    """Decode a zlib+base64 pixel payload, whatever its size up to the cap."""
     _require(isinstance(encoded, str), "layer data must be a base64 string")
     try:
         compressed = base64.b64decode(encoded, validate=True)
@@ -538,8 +691,17 @@ def _decode_buffer(
         len(raw) <= _MAX_DECOMPRESSED_BYTES,
         "layer payload exceeds the maximum allowed size",
     )
-    channels = 4 if mode is ColorMode.RGBA else 1
-    expected = width * height * channels
+    return raw
+
+
+def _payload_size(width: int, height: int, mode: ColorMode) -> int:
+    return width * height * (4 if mode is ColorMode.RGBA else 1)
+
+
+def _buffer_from_payload(
+    raw: bytes, width: int, height: int, mode: ColorMode
+) -> PixelBuffer:
+    expected = _payload_size(width, height, mode)
     _require(
         len(raw) == expected,
         f"layer payload is {len(raw)} bytes, expected {expected}",
@@ -551,6 +713,12 @@ def _decode_buffer(
     else:
         buffer.data[:, :] = array.reshape((height, width))
     return buffer
+
+
+def _decode_buffer(
+    encoded: str, width: int, height: int, mode: ColorMode
+) -> PixelBuffer:
+    return _buffer_from_payload(_inflate_payload(encoded), width, height, mode)
 
 
 def _parse_layer(data: Any, width: int, height: int, mode: ColorMode) -> Layer:
@@ -581,16 +749,39 @@ def _parse_blend_mode(value: Any) -> BlendMode:
         raise ProjectIOError(f"unknown blend mode {value!r}") from exc
 
 
-def _parse_mask(value: Any, width: int, height: int) -> Optional[PixelBuffer]:
-    if value is None:
-        return None
+def _read_mask(value: Any) -> Tuple[ColorMode, bytes]:
+    """Validate a mask object and return its storage mode and decoded bytes."""
     _require(isinstance(value, dict), "mask must be an object or null")
     mode_name = _get(value, "mode", str)
     try:
         mask_mode = ColorMode(mode_name)
     except ValueError as exc:
         raise ProjectIOError(f"unknown mask mode {mode_name!r}") from exc
-    return _decode_buffer(_get(value, "data", str), width, height, mask_mode)
+    return mask_mode, _inflate_payload(_get(value, "data", str))
+
+
+def _parse_mask(value: Any, width: int, height: int) -> Optional[PixelBuffer]:
+    if value is None:
+        return None
+    mode, raw = _read_mask(value)
+    return _buffer_from_payload(raw, width, height, mode)
+
+
+def _parse_group_mask(
+    value: Any, width: int, height: int
+) -> Tuple[Optional[PixelBuffer], bool]:
+    """Parse a group's mask; one that is not the canvas size is left out.
+
+    Returns:
+        The mask (or ``None``) and whether a mask was removed for its size.
+        Every other defect of the mask is refused as for a layer's.
+    """
+    if value is None:
+        return None, False
+    mode, raw = _read_mask(value)
+    if len(raw) != _payload_size(width, height, mode):
+        return None, True
+    return _buffer_from_payload(raw, width, height, mode), False
 
 
 def _parse_node_v2(
@@ -601,6 +792,7 @@ def _parse_node_v2(
     depth: int,
     leaf_counter: List[int],
     smart_links: List[Tuple[Layer, Tuple[int, ...]]],
+    unmasked: List[LayerGroup],
 ) -> LayerNode:
     """Parse a v2 layer/group node recursively (defensive, bounds-checked)."""
     _require(isinstance(data, dict), "each layer node must be a JSON object")
@@ -615,7 +807,12 @@ def _parse_node_v2(
     )
     _require(0.0 <= float(opacity) <= 1.0, "opacity out of range 0.0..1.0")
     blend_mode = _parse_blend_mode(data.get("blend_mode", BlendMode.NORMAL.value))
-    mask = _parse_mask(data.get("mask"), width, height)
+    mask: Optional[PixelBuffer]
+    mask_removed = False
+    if node_type == "group":
+        mask, mask_removed = _parse_group_mask(data.get("mask"), width, height)
+    else:
+        mask = _parse_mask(data.get("mask"), width, height)
     reference = bool(data.get("reference", False))
     visible = bool(data.get("visible", True))
     locked = bool(data.get("locked", False))
@@ -633,10 +830,12 @@ def _parse_node_v2(
         )
         children_raw = _get(data, "children", list)
         children = [
-            _parse_node_v2(c, width, height, mode, depth + 1, leaf_counter, smart_links)
+            _parse_node_v2(
+                c, width, height, mode, depth + 1, leaf_counter, smart_links, unmasked
+            )
             for c in children_raw
         ]
-        return LayerGroup(
+        group = LayerGroup(
             name,
             children,
             opacity=float(opacity),
@@ -647,6 +846,9 @@ def _parse_node_v2(
             reference=reference,
             layer_id=layer_id,
         )
+        if mask_removed:
+            unmasked.append(group)
+        return group
 
     leaf_counter[0] += 1
     _require(
@@ -700,7 +902,13 @@ def _resolve_smart_links(
         layer.smart_source = source  # type: ignore[assignment]
 
 
-def _parse_frame_v2(fdata: Any, width: int, height: int, mode: ColorMode) -> Frame:
+def _parse_frame_v2(
+    fdata: Any,
+    width: int,
+    height: int,
+    mode: ColorMode,
+    unmasked: List[LayerGroup],
+) -> Frame:
     _require(isinstance(fdata, dict), "each frame must be a JSON object")
     duration = fdata.get("duration_ms", DEFAULT_FRAME_DURATION_MS)
     _require(
@@ -712,7 +920,7 @@ def _parse_frame_v2(fdata: Any, width: int, height: int, mode: ColorMode) -> Fra
     leaf_counter = [0]
     smart_links: List[Tuple[Layer, Tuple[int, ...]]] = []
     nodes = [
-        _parse_node_v2(nd, width, height, mode, 0, leaf_counter, smart_links)
+        _parse_node_v2(nd, width, height, mode, 0, leaf_counter, smart_links, unmasked)
         for nd in layers_raw
     ]
     _require(leaf_counter[0] >= 1, "each frame needs at least one layer")
@@ -911,7 +1119,7 @@ def _parse_tilemap_layer(data: Any) -> TilemapLayer:
         name, visible=visible, opacity=float(opacity), autotile=ruleset
     )
     _apply_chunks(layer._display, data.get("display_chunks", []))
-    if ruleset is not None:
+    if ruleset is not None or "logical_chunks" in data:
         _apply_chunks(layer._logical, data.get("logical_chunks", []))
     return layer
 
@@ -963,8 +1171,42 @@ def _parse_tilemaps(raw: Any, tilesets: List[Tileset]) -> List[Tilemap]:
     return [_parse_tilemap(entry, tilesets) for entry in raw]
 
 
-def deserialize(payload: Dict[str, Any]) -> Document:
+def _removed_mask_names(
+    frames: Sequence[Frame], unmasked: Sequence[LayerGroup]
+) -> List[str]:
+    """Name each group of ``unmasked`` once, in layer-panel order.
+
+    Frames in order, each layer list from top to bottom (the reverse of the
+    stored order), a group before its children.
+    """
+    removed = {id(group) for group in unmasked}
+    names: Dict[str, None] = {}
+
+    def _walk(nodes: Sequence[LayerNode]) -> None:
+        for node in reversed(nodes):
+            if isinstance(node, LayerGroup):
+                if id(node) in removed:
+                    names.setdefault(node.name)
+                _walk(node.children)
+
+    for frame in frames:
+        _walk(frame.layers)
+    return list(names)
+
+
+def deserialize(
+    payload: Dict[str, Any], *, removed_group_masks: Optional[List[str]] = None
+) -> Document:
     """Reconstruct a :class:`Document` from a parsed ``.pixproj`` dict.
+
+    A group whose mask is not the canvas size is loaded without it; every other
+    part is loaded as stored (``REQ-PSI-DATA-007``).
+
+    Args:
+        payload: The parsed project.
+        removed_group_masks: If given, the names of the groups whose mask was
+            removed are appended to it, each once, in layer-panel order. Nothing
+            is appended when the project is refused.
 
     Raises:
         ProjectIOError: If any field is missing, mistyped, or out of bounds.
@@ -1029,8 +1271,16 @@ def deserialize(payload: Dict[str, Any]) -> Document:
         ppi=ppi,
         prefs=prefs,
     )
-    parse_frame = _parse_frame_v1 if version == 1 else _parse_frame_v2
-    document.frames = [parse_frame(fdata, width, height, mode) for fdata in frames_raw]
+    unmasked: List[LayerGroup] = []
+    if version == 1:  # flat layers: no groups, no masks
+        document.frames = [
+            _parse_frame_v1(fdata, width, height, mode) for fdata in frames_raw
+        ]
+    else:
+        document.frames = [
+            _parse_frame_v2(fdata, width, height, mode, unmasked)
+            for fdata in frames_raw
+        ]
     _assign_loaded_ids(document)
     document.frame_tags = _parse_tags(
         payload.get("frame_tags", []), len(document.frames)
@@ -1038,11 +1288,13 @@ def deserialize(payload: Dict[str, Any]) -> Document:
     # v4 tileset/tilemap collections; v1/v2/v3 omit them -> empty (back-compat).
     document.tilesets = _parse_tilesets(payload.get("tilesets", []))
     document.tilemaps = _parse_tilemaps(payload.get("tilemaps", []), document.tilesets)
+    if removed_group_masks is not None:
+        removed_group_masks.extend(_removed_mask_names(document.frames, unmasked))
     return document
 
 
 def _deserialize_project_bundle(
-    payload: Dict[str, Any],
+    payload: Dict[str, Any], *, removed_group_masks: Optional[List[str]] = None
 ) -> Tuple[Document, ReferenceSet, AssetEditDecisions]:
     """Reconstruct the Document, ReferenceSet and decision ledger together.
 
@@ -1055,13 +1307,15 @@ def _deserialize_project_bundle(
     constraint). Raises :class:`ProjectIOError` and constructs nothing if any part is
     malformed.
     """
-    document = deserialize(payload)
+    document = deserialize(payload, removed_group_masks=removed_group_masks)
     reference_set = parse_asset_refs(payload.get("asset_refs", []))
     decisions = parse_asset_edit_decisions(payload.get("asset_edit_decisions", []))
     return document, reference_set, decisions
 
 
-def deserialize_project(payload: Dict[str, Any]) -> Tuple[Document, ReferenceSet]:
+def deserialize_project(
+    payload: Dict[str, Any], *, removed_group_masks: Optional[List[str]] = None
+) -> Tuple[Document, ReferenceSet]:
     """Reconstruct a :class:`Document` and its :class:`ReferenceSet` together (v6+).
 
     Equivalent to calling :func:`deserialize` and :func:`parse_asset_refs` on the
@@ -1075,31 +1329,38 @@ def deserialize_project(payload: Dict[str, Any]) -> Tuple[Document, ReferenceSet
     two-tuple (``REQ-P11-DATA-010`` must not widen it) — a caller that also wants the
     ledger uses :func:`load_project_bundle` instead.
     """
-    document, reference_set, _decisions = _deserialize_project_bundle(payload)
+    document, reference_set, _decisions = _deserialize_project_bundle(
+        payload, removed_group_masks=removed_group_masks
+    )
     return document, reference_set
 
 
 def _read_payload(path: Union[str, Path]) -> Dict[str, Any]:
-    """Read and JSON-decode a ``.pixproj`` file (shared by both load entry points)."""
+    """Read and JSON-decode a ``.pixproj`` file (shared by the load entry points).
+
+    A file nested deeper than the limit of
+    :mod:`~pixelart_creator.data.json_text` is one that cannot be read.
+    """
     target = Path(path)
     try:
-        text = target.read_text(encoding="utf-8")
-    except OSError as exc:
+        payload: Dict[str, Any] = read_json_file(target)
+    except (OSError, JsonTextError, RecursionError) as exc:
         raise ProjectIOError(f"cannot read {target}: {exc}") from exc
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ProjectIOError(f"{target} is not valid JSON: {exc}") from exc
     return payload
 
 
-def load_project(path: Union[str, Path]) -> Document:
-    """Read and validate a ``.pixproj`` file into a :class:`Document`."""
-    return deserialize(_read_payload(path))
+def load_project(
+    path: Union[str, Path], *, removed_group_masks: Optional[List[str]] = None
+) -> Document:
+    """Read and validate a ``.pixproj`` file into a :class:`Document`.
+
+    ``removed_group_masks`` is filled as :func:`deserialize` states.
+    """
+    return deserialize(_read_payload(path), removed_group_masks=removed_group_masks)
 
 
 def load_project_with_asset_refs(
-    path: Union[str, Path],
+    path: Union[str, Path], *, removed_group_masks: Optional[List[str]] = None
 ) -> Tuple[Document, ReferenceSet]:
     """Read a ``.pixproj`` file into its :class:`Document` and :class:`ReferenceSet`.
 
@@ -1111,11 +1372,13 @@ def load_project_with_asset_refs(
     two-tuple (``REQ-P11-DATA-010`` must not widen it) — a caller that also wants the
     ledger uses :func:`load_project_bundle` instead.
     """
-    return deserialize_project(_read_payload(path))
+    return deserialize_project(
+        _read_payload(path), removed_group_masks=removed_group_masks
+    )
 
 
 def load_project_bundle(
-    path: Union[str, Path],
+    path: Union[str, Path], *, removed_group_masks: Optional[List[str]] = None
 ) -> Tuple[Document, ReferenceSet, AssetEditDecisions]:
     """Read a ``.pixproj`` file into its Document, ReferenceSet and decision ledger.
 
@@ -1126,4 +1389,6 @@ def load_project_bundle(
     P11-R13). A v1–v5 file, or a v6 file that never recorded a decision, loads with an
     **empty** ledger (``SC-P11-DATA-010-2``: absence still asks).
     """
-    return _deserialize_project_bundle(_read_payload(path))
+    return _deserialize_project_bundle(
+        _read_payload(path), removed_group_masks=removed_group_masks
+    )

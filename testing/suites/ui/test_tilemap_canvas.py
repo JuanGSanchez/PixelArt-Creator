@@ -23,6 +23,7 @@ from pixelart_creator.logic.tilemap import (
     TileInstance,
 )
 from pixelart_creator.ui.canvas_view import Canvas_View  # noqa: F401  (theme parity)
+from pixelart_creator.ui.commands import TilemapCommand
 from pixelart_creator.ui.theme import canvas_roles
 from pixelart_creator.ui.tilemap_canvas import Tilemap_Canvas, TilemapTool
 
@@ -146,11 +147,18 @@ def test_sc_ui_009_1_autotile_resolves_and_undoes_as_one_command(
 
     autotile_signals = []
     canvas.autotileChanged.connect(autotile_signals.append)
-    canvas.set_autotile_enabled(True)
+    command = canvas.set_autotile_enabled(True)
+    # The call only builds the switch: layer, history and signal are untouched.
+    assert not canvas.is_autotile_enabled()
+    assert stack.index() == 0
+    assert autotile_signals == []
+    # The switch is saved with the map, so the caller pushes it as one entry.
+    stack.push(
+        TilemapCommand(command, canvas.notify_autotile_changed, canvas.autotile_label())
+    )
     assert canvas.is_autotile_enabled()
     assert autotile_signals[-1] is True
-    # Toggling auto-tile is a mode change (CL-13): it pushes NO command.
-    assert stack.index() == 0
+    assert stack.index() == 1
 
     canvas._apply_stamp(0, 0)
     display_before_neighbour = tilemap.layers[0].get(0, 0)
@@ -158,7 +166,7 @@ def test_sc_ui_009_1_autotile_resolves_and_undoes_as_one_command(
     assert tilemap.layers[0].get_logical(0, 0) == tileset.first_gid
 
     canvas._apply_stamp(1, 0)  # adjacent -> re-resolves (0,0)'s display tile
-    assert stack.index() == 2
+    assert stack.index() == 3  # the switch and two stamps, one entry each
     assert tilemap.layers[0].get(0, 0) != display_before_neighbour  # re-resolved
 
     stack.undo()  # undo the (1,0) stamp as ONE command

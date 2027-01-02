@@ -18,6 +18,7 @@ class MagicWandTool(SelectionTool):
     """Click selects the contiguous same-colour region (tolerance-adjustable)."""
 
     tool_id = "select_wand"
+    drags = False
     #: A wand click always (re)selects; it never starts a floating move.
     _allow_move = False
 

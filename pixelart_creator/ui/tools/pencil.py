@@ -16,11 +16,12 @@ from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QCoreApplication
 
+from pixelart_creator.logic.history import Command
 from pixelart_creator.logic.pixel_buffer import PixelValue
 from pixelart_creator.logic.pixel_perfect import pixel_perfect
 from pixelart_creator.logic.selection import _trace_line  # unclipped Bresenham (S11)
 from pixelart_creator.logic.tiled import make_tiled_command, wrap
-from pixelart_creator.ui.commands import LogicCommand
+from pixelart_creator.ui.commands import LogicCommand, PaintCommand
 from pixelart_creator.ui.tools.base import (
     Stroke,
     Tool,
@@ -56,6 +57,32 @@ class PencilTool(Tool):
         """
         return ctx.paint_value()
 
+    def _begin_stroke(self, ctx: ToolContext) -> None:
+        """Prepare for a new stroke (a tool that removes pixels overrides this)."""
+
+    def _before_plot(self, start: Coord, end: Coord, ctx: ToolContext) -> None:
+        """Run before the segment ``start``-``end`` is written to the buffer."""
+
+    def _carry(self, command: Command, ctx: ToolContext, *, plotted: bool) -> Command:
+        """Return the command the stroke pushes for its pixel ``command``.
+
+        ``plotted`` tells whether the committed stroke plotted a canvas pixel.
+        """
+        return command
+
+    def _to_stroke_command(
+        self, ctx: ToolContext, *, plotted: bool
+    ) -> Optional[PaintCommand]:
+        """Build the command of the live stroke, ``None`` if there is no step."""
+        assert self._stroke is not None
+        return self._stroke.to_command(
+            ctx.scene.refresh_rect,
+            self.label(),
+            ctx.scene.invalidate_group_caches,
+            target=ctx.target,
+            carry=lambda edit: self._carry(edit, ctx, plotted=plotted),
+        )
+
     def _plot_segment(self, coords: List[Coord], ctx: ToolContext) -> None:
         """Stamp a segment's symmetry mirrors and record it for deferred modes."""
         if self._stroke is None:
@@ -72,13 +99,15 @@ class PencilTool(Tool):
         self._collect = ctx.pixel_perfect or ctx.tiled
         self._raw = []
         self._last = (x, y)
+        self._begin_stroke(ctx)
         if ctx.tiled:
             # Tiled mode: never drop off-buffer coords — wrap them (REQ-P2-UI-015).
             self._plot_tiled([(x, y)], ctx)
             return
+        self._before_plot((x, y), (x, y), ctx)
         coords = self._stroke.pencil(x, y, self.value(ctx))
         self._plot_segment(coords, ctx)
-        ctx.scene.refresh_rect(bounding_rect({(x, y)}))
+        ctx.scene.refresh_rect(bounding_rect({(x, y)}), ctx.buffer)
 
     def on_move(self, x: int, y: int, ctx: ToolContext) -> None:
         """Plot the segment from the last point to (x, y), continuing the stroke."""
@@ -90,9 +119,10 @@ class PencilTool(Tool):
             self._plot_tiled(_trace_line(lx, ly, x, y), ctx)
             self._last = (x, y)
             return
+        self._before_plot((lx, ly), (x, y), ctx)
         coords = self._stroke.line(lx, ly, x, y, self.value(ctx))
         self._plot_segment(coords, ctx)
-        ctx.scene.refresh_rect(bounding_rect({(lx, ly), (x, y)}))
+        ctx.scene.refresh_rect(bounding_rect({(lx, ly), (x, y)}), ctx.buffer)
         self._last = (x, y)
 
     def _plot_tiled(self, raw_coords: List[Coord], ctx: ToolContext) -> None:
@@ -110,13 +140,15 @@ class PencilTool(Tool):
         value = self.value(ctx)
         w, h = ctx.buffer.width, ctx.buffer.height
         wrapped = [wrap(cx, cy, w, h) for cx, cy in raw_coords]
+        # A wrapped coordinate is always on the canvas.
+        self._before_plot(wrapped[0], wrapped[0], ctx)
         self._stroke.stamp(wrapped, value)
         self._stroke.stamp(mirror_coords(wrapped, ctx), value)
         if self._collect:
             for c in wrapped:
                 if not self._raw or self._raw[-1] != c:
                     self._raw.append(c)
-        ctx.scene.refresh_rect(bounding_rect(set(wrapped)))
+        ctx.scene.refresh_rect(bounding_rect(set(wrapped)), ctx.buffer)
 
     def on_release(self, x: int, y: int, ctx: ToolContext) -> None:
         """Commit the stroke as one undoable command, in the active drawing mode."""
@@ -127,12 +159,7 @@ class PencilTool(Tool):
         elif ctx.pixel_perfect:
             self._commit_pixel_perfect(ctx)
         else:
-            command = self._stroke.to_command(
-                ctx.scene.refresh_rect,
-                self.label(),
-                ctx.scene.invalidate_group_caches,
-                target=ctx.target,
-            )
+            command = self._to_stroke_command(ctx, plotted=self._stroke.has_touched())
             if command is not None:
                 ctx.undo_stack.push(command)
         self._stroke = None
@@ -146,8 +173,10 @@ class PencilTool(Tool):
         coords = list(self._raw)
         coords.extend(mirror_coords(self._raw, ctx))
         self._stroke.revert_touched()  # discard the live in-bounds preview
-        command = make_tiled_command(
-            ctx.buffer, lambda: (coords, value), target=ctx.target
+        command = self._carry(
+            make_tiled_command(ctx.buffer, lambda: (coords, value), target=ctx.target),
+            ctx,
+            plotted=bool(coords),
         )
         ctx.undo_stack.push(LogicCommand(command, ctx.scene.refresh_all, self.label()))
 
@@ -157,13 +186,8 @@ class PencilTool(Tool):
         value = self.value(ctx)
         cleaned = pixel_perfect(self._raw)
         self._stroke.revert_touched()  # discard the live raw path
-        self._stroke.stamp(cleaned, value)
-        self._stroke.stamp(mirror_coords(cleaned, ctx), value)
-        command = self._stroke.to_command(
-            ctx.scene.refresh_rect,
-            self.label(),
-            ctx.scene.invalidate_group_caches,
-            target=ctx.target,
-        )
+        painted = self._stroke.stamp(cleaned, value)
+        painted += self._stroke.stamp(mirror_coords(cleaned, ctx), value)
+        command = self._to_stroke_command(ctx, plotted=bool(painted))
         if command is not None:
             ctx.undo_stack.push(command)

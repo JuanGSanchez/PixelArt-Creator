@@ -21,6 +21,10 @@ drop handler of the real window:
 * the three outcomes: Save saves, then opens the dropped project; Discard opens it
   without saving; Cancel leaves everything as it was.
 
+The unsaved document has no file of its own, so Save has to ask where to write
+it. Save on a document that has a file, which asks nothing, is held by
+``test_save_own_file_window``.
+
 The words expected come from the requirement, never from the code under test. For
 English they are the three words the user guide quotes. For any other language
 they are read from that language's own ``.ts`` file, finished entries only.
@@ -57,7 +61,7 @@ from PySide6.QtGui import QDropEvent, QUndoCommand
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from pixelart_creator.data.project_io import FILE_SUFFIX
+from pixelart_creator.data.project_io import FILE_SUFFIX, save_project
 from pixelart_creator.ui.i18n import (
     FALLBACK_LANGUAGE,
     LanguageManager,
@@ -393,9 +397,11 @@ def scene(code, theme_words, qtbot, tmp_path, monkeypatch) -> Scene:
     window = Main_Window()
     qtbot.addWidget(window)
     project = tmp_path / f"dropped{FILE_SUFFIX}"
-    window.save_document(str(project))  # the file the user drops
     tab = window.active_tab()
     assert tab is not None, "the window has no open document"
+    # The file the user drops, written without telling the window about it.
+    save_project(tab.document, project)
+    assert tab.file_path is None, "the open document must have no file of its own"
     tab.stack.push(QUndoCommand("edit"))  # unsaved changes now
     assert not tab.stack.isClean()
     save_target = tmp_path / f"saved{FILE_SUFFIX}"

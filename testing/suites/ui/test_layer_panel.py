@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QUndoStack
-from PySide6.QtWidgets import QAbstractItemView, QApplication
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QMessageBox
 
 from pixelart_creator.logic.blend import BlendError, BlendMode, composite_stack
 from pixelart_creator.logic.color import blend_over
@@ -58,6 +58,30 @@ BLUE_HALF = (40, 90, 220, 128)
 def _rgba_buffer(w: int, h: int, fill) -> PixelBuffer:
     """Return an RGBA buffer of ``fill`` (helper for deterministic setup)."""
     return PixelBuffer(w, h, ColorMode.RGBA, fill=fill)
+
+
+@pytest.fixture(autouse=True)
+def message_boxes(mute_message_boxes, monkeypatch):
+    """No message box may block this module, and an unclaimed one is a failure.
+
+    Extends ``mute_message_boxes`` (warning / information / critical) to
+    ``question`` and ``exec``, answering "Cancel". A test that expects a box
+    asserts on the recorded ``(kind, title, text)`` list and then clears it;
+    anything left at teardown fails the test.
+    """
+
+    def _question(parent, title, text, *args, **kwargs):
+        mute_message_boxes.append(("question", title, text))
+        return QMessageBox.StandardButton.Cancel
+
+    def _exec(box):
+        mute_message_boxes.append(("exec", box.windowTitle(), box.text()))
+        return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(_question))
+    monkeypatch.setattr(QMessageBox, "exec", _exec)
+    yield mute_message_boxes
+    assert mute_message_boxes == [], "a message box no test expected was shown"
 
 
 @pytest.fixture
@@ -265,13 +289,28 @@ def test_sc_ui_007_1_add_duplicate_remove_each_one_command(layer_env):
     assert env.stack.count() == 3
 
 
-def test_sc_ui_007_1_last_layer_removal_refused(layer_env):
-    """SC-UI-007-1: removing the last top-level layer is refused (no command)."""
+def test_sc_ui_007_1_last_layer_removal_refused(layer_env, message_boxes):
+    """SC-UI-007-1 / REQ-P4-UI-007: removing the last layer of a frame is refused
+    (no command, tree unchanged) and the notice of REQ-PSI-UI-003 is shown once."""
     env = layer_env(names=("Background",))
+    layer = _top_level(env.doc)[0]
+    pixels_before = layer.buffer.copy()
     env.panel._select_topmost()
     env.panel._on_remove()
     assert len(_top_level(env.doc)) == 1
-    assert env.stack.count() == 0  # refused DocumentError -> no-op
+    assert _top_level(env.doc)[0] is layer
+    assert layer.name == "Background"
+    assert layer.buffer == pixels_before
+    assert env.stack.count() == 0  # refused -> no command
+    assert message_boxes == [
+        (
+            "warning",
+            "Last Layer in Frame",
+            "Every frame needs at least one layer that is not a group, "
+            "so this change was not made.",
+        )
+    ]
+    message_boxes.clear()  # claimed: the teardown check expects none left
 
 
 # --------------------------------------------------------------------------- #

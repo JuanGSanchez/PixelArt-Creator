@@ -12,15 +12,16 @@ transforms, ``PixelEdit`` otherwise). REQ-P2-LOGIC-007..010.
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Protocol
+from typing import Callable, List, Optional, Protocol, Tuple
 
 import numpy as np
 
 from pixelart_creator.logic import history
-from pixelart_creator.logic.color import TRANSPARENT
 from pixelart_creator.logic.constants import MAX_CANVAS_HEIGHT, MAX_CANVAS_WIDTH
 from pixelart_creator.logic.edit_trace import EditTarget
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelValue
+from pixelart_creator.logic.removed_pixels import carry_added_entry, removed_value
 from pixelart_creator.logic.selection import SelectionMask
 
 
@@ -122,23 +123,31 @@ def _masked_transform_changes(
     buffer: PixelBuffer,
     transform: Callable[[PixelBuffer], PixelBuffer],
     mask: SelectionMask,
-) -> List[history.PixelChange]:
+    palette: Optional[Palette],
+) -> Tuple[List[history.PixelChange], Optional[PixelValue]]:
     """Compute the changes for a transform constrained to a selection (masked only).
 
     The transform is applied to the mask's bounding-box sub-buffer; the result is
     written back only at originally-selected coordinates (unmasked pixels are
     untouched, SC-L010-1). Dimension-changing transforms are anchored at the
-    bounding-box top-left; uncovered masked pixels take the vacated fill.
+    bounding-box top-left; uncovered masked pixels take
+    :func:`~.removed_pixels.removed_value` (REQ-P2-LOGIC-038). The palette is
+    asked for only when such a pixel exists, so a transform that covers every
+    selected pixel needs none.
+
+    Returns:
+        The changes, and the value the uncovered masked pixels take, or ``None``
+        when the result covers every selected pixel.
     """
     if mask.width != buffer.width or mask.height != buffer.height:
         raise TransformError("mask dimensions must match the buffer")
     box = mask.bounds()
     if box is None:
-        return []
+        return [], None
     x0, y0, x1, y1 = box
     sub = buffer.region(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     result = transform(sub)
-    fill: PixelValue = TRANSPARENT if buffer.mode is ColorMode.RGBA else 0
+    fill: Optional[PixelValue] = None
 
     changes: List[history.PixelChange] = []
     mask_data = mask.data()
@@ -150,11 +159,13 @@ def _masked_transform_changes(
             if result.in_bounds(lx, ly):
                 new = result.get_pixel(lx, ly)
             else:
+                if fill is None:
+                    fill = removed_value(buffer.mode, palette)
                 new = fill
             old = buffer.get_pixel(gx, gy)
             if old != new:
                 changes.append((gx, gy, old, new))
-    return changes
+    return changes, fill
 
 
 def make_transform_command(
@@ -163,11 +174,15 @@ def make_transform_command(
     mask: Optional[SelectionMask] = None,
     *,
     target: Optional[EditTarget],
+    palette: Optional[Palette] = None,
 ) -> history.Command:
     """Build a reversible command applying ``transform`` to ``holder.buffer``.
 
     * With a ``mask``: the transform touches only masked pixels (re-stamped);
-      returns a :class:`history.PixelEdit`.
+      returns a :class:`history.PixelEdit`, or a
+      :class:`~.removed_pixels.PaletteEntryCommand` around it when the result
+      leaves masked pixels uncovered and the palette gains its transparent
+      entry.
     * Whole-buffer, dimension-changing (rotate-90 of a non-square buffer, scale):
       returns a :class:`history.FunctionCommand` that swaps ``holder.buffer``.
     * Whole-buffer, same-dimension (flip, square rotate-90): returns a
@@ -181,13 +196,20 @@ def make_transform_command(
             no default** (plan §8.2); passed straight through to
             :class:`history.PixelEdit` (the dimension-changing path returns a
             :class:`history.FunctionCommand`, which has no target to carry).
+        palette: The drawing's palette; required when a masked transform of an
+            indexed buffer leaves pixels uncovered. Unused without a ``mask``.
+
+    Raises:
+        TransformError: If the mask dimensions differ from the buffer's.
+        RemovedPixelError: If the palette is required and ``None``.
     """
     buffer = holder.buffer
     if mask is not None:
-        changes = _masked_transform_changes(buffer, transform, mask)
-        return history.PixelEdit(
+        changes, removed = _masked_transform_changes(buffer, transform, mask, palette)
+        edit = history.PixelEdit(
             buffer, changes, label="transform selection", target=target
         )
+        return carry_added_entry(edit, palette, removed=removed)
 
     result = transform(buffer)
     if result.width != buffer.width or result.height != buffer.height:

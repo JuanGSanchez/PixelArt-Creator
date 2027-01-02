@@ -8,8 +8,10 @@ mask from a rectangle, a freehand lasso (even-odd scanline fill, auto-closed), o
 a magic-wand (contiguous colour, reusing ``drawing.flood_fill`` +
 ``color.distance_sq``). Ops (invert / clear / translate / combine) return new
 masks. :func:`apply_masked` constrains any edit to selected pixels;
-:func:`move_selection` is the reversible floating cut-move. Zero Qt (S11);
-REQ-P2-LOGIC-001..006, 010.
+:func:`move_selection` is the reversible floating cut-move and
+:func:`clear_selection` the reversible Delete. What a removed pixel becomes is
+:mod:`~pixelart_creator.logic.removed_pixels`' rule (REQ-P2-LOGIC-038).
+Zero Qt (S11); REQ-P2-LOGIC-001..006, 010.
 
 The **floating-selection** model (REQ-P2-LOGIC-030..036, ADR-0009) layers a
 *non-destructive* move/copy on top of that: :func:`lift_selection` captures the
@@ -35,7 +37,13 @@ from pixelart_creator.logic.color import TRANSPARENT
 from pixelart_creator.logic.constants import MAGIC_WAND_DEFAULT_TOLERANCE
 from pixelart_creator.logic.drawing import flood_fill
 from pixelart_creator.logic.edit_trace import EditTarget
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelValue
+from pixelart_creator.logic.removed_pixels import (
+    RemovedPixelError,
+    carry_added_entry,
+    removed_value,
+)
 
 Coord = Tuple[int, int]
 
@@ -386,21 +394,27 @@ def move_selection(
     dy: int,
     *,
     target: Optional[EditTarget],
+    palette: Optional[Palette] = None,
 ) -> history.Command:
     """Lift the masked pixels and re-stamp them at ``(dx, dy)`` (floating cut).
 
-    The vacated area is filled transparent (RGBA) / index 0 (indexed) — CL-6 — and
-    the lifted pixels are re-stamped at the offset (clipped to bounds). Returns an
-    unapplied reversible :class:`history.PixelEdit` (push with ``execute=True``);
-    ``apply then undo`` restores the buffer exactly.
+    The vacated area takes :func:`~.removed_pixels.removed_value` (CL-6,
+    REQ-P2-LOGIC-038) and the lifted pixels are re-stamped at the offset
+    (clipped to bounds). Returns an unapplied reversible
+    :class:`history.PixelEdit`, or a
+    :class:`~.removed_pixels.PaletteEntryCommand` around it when the move adds
+    the transparent entry (push with ``execute=True``); ``apply then undo``
+    restores the buffer and the palette exactly.
 
     Args:
         target: Where this edit landed, or ``None`` if unknown — **required,
             no default** (plan §8.2); passed straight through to
             :class:`history.PixelEdit`.
+        palette: The drawing's palette; required for an indexed buffer.
 
     Raises:
         SelectionError: On a dimension mismatch or non-int offsets.
+        RemovedPixelError: If ``buffer`` is indexed and ``palette`` is ``None``.
     """
     if mask.width != buffer.width or mask.height != buffer.height:
         raise SelectionError("mask dimensions must match the buffer")
@@ -408,7 +422,7 @@ def move_selection(
         if not isinstance(value, int) or isinstance(value, bool):
             raise SelectionError(f"{name} must be an int, got {value!r}")
 
-    fill: PixelValue = TRANSPARENT if buffer.mode is ColorMode.RGBA else 0
+    fill = removed_value(buffer.mode, palette)
     selected = [(int(cx), int(cy)) for cy, cx in zip(*np.nonzero(mask.data()))]
     source = {(cx, cy): buffer.get_pixel(cx, cy) for cx, cy in selected}
 
@@ -425,7 +439,51 @@ def move_selection(
         old = buffer.get_pixel(cx, cy)
         if old != new:
             changes.append((cx, cy, old, new))
-    return history.PixelEdit(buffer, changes, label="move selection", target=target)
+    edit = history.PixelEdit(buffer, changes, label="move selection", target=target)
+    # A move by any other offset than zero uncovers at least one selected pixel.
+    removed = fill if selected and (dx, dy) != (0, 0) else None
+    return carry_added_entry(edit, palette, removed=removed)
+
+
+def clear_selection(
+    buffer: PixelBuffer,
+    mask: SelectionMask,
+    *,
+    target: Optional[EditTarget],
+    palette: Optional[Palette] = None,
+) -> history.Command:
+    """Remove the masked pixels (Delete / Clear Selection).
+
+    Every selected pixel takes :func:`~.removed_pixels.removed_value`
+    (REQ-P2-LOGIC-038). Returns an unapplied reversible
+    :class:`history.PixelEdit`, or a
+    :class:`~.removed_pixels.PaletteEntryCommand` around it when the clear adds
+    the transparent entry (push with ``execute=True``); ``apply then undo``
+    restores the buffer and the palette exactly.
+
+    Args:
+        target: Where this edit landed, or ``None`` if unknown — **required,
+            no default**; passed straight through to :class:`history.PixelEdit`.
+        palette: The drawing's palette; required for an indexed buffer.
+
+    Raises:
+        SelectionError: On a dimension mismatch.
+        RemovedPixelError: If ``buffer`` is indexed and ``palette`` is ``None``.
+    """
+    if mask.width != buffer.width or mask.height != buffer.height:
+        raise SelectionError("mask dimensions must match the buffer")
+
+    fill = removed_value(buffer.mode, palette)
+    changes: List[history.PixelChange] = []
+    rows, columns = np.nonzero(mask.data())
+    for cy, cx in zip(rows, columns):
+        x, y = int(cx), int(cy)
+        old = buffer.get_pixel(x, y)
+        if old != fill:
+            changes.append((x, y, old, fill))
+    edit = history.PixelEdit(buffer, changes, label="clear selection", target=target)
+    # Every selected pixel is a removed place, also one that already held ``fill``.
+    return carry_added_entry(edit, palette, removed=fill if rows.size else None)
 
 
 # -- floating selection (non-destructive move / copy) ---------------------
@@ -618,12 +676,15 @@ def composite_preview(
     base: PixelBuffer,
     *,
     region: Optional[Tuple[int, int, int, int]] = None,
+    palette: Optional[Palette] = None,
 ) -> PixelBuffer:
     """Render a NON-destructive preview of ``floating`` over ``base``.
 
     Returns a **new** buffer; ``base`` is never mutated (REQ-P2-LOGIC-031). For
     :attr:`FloatMode.MOVE` the origin (source-mask pixels) reads **vacated**
-    (``color.TRANSPARENT`` RGBA / index ``0`` indexed, CL-F2); for
+    (:func:`~.removed_pixels.removed_value`, CL-F2; in an indexed drawing that
+    may be the number of an entry not added yet, so paint the preview with
+    :func:`~.removed_pixels.display_colors`); for
     :attr:`FloatMode.COPY` the origin stays intact. The floated colours are
     stamped at the current offset, clipped to the returned rectangle
     (REQ-P2-LOGIC-035). Deterministic (NFR-2).
@@ -638,10 +699,14 @@ def composite_preview(
             ``(x + j, y + i)``. Allocates only the region — **no full-canvas
             allocation** (ADR-0009 D3 / ADR-0007). The UI drag path MUST pass a
             bounded ``region`` so a per-frame preview costs its dirty rect.
+        palette: The drawing's palette; required for an indexed MOVE. Never
+            changed.
 
     Raises:
         SelectionError: If ``base`` dimensions differ from the float's mask, or
             ``region`` is degenerate / out of bounds (validated, never clamped).
+        RemovedPixelError: If ``base`` is indexed, the float is a MOVE and
+            ``palette`` is ``None``.
     """
     if floating._mask.width != base.width or floating._mask.height != base.height:
         raise SelectionError("mask dimensions must match the base buffer")
@@ -655,11 +720,11 @@ def composite_preview(
 
     out_data = out.data
     mask_data = floating._mask._data  # same-module read; no full-canvas copy
-    fill: PixelValue = TRANSPARENT if base.mode is ColorMode.RGBA else 0
 
     # MOVE: vacate the origin pixels that fall inside the returned region.
     if floating._mode is FloatMode.MOVE:
         origin_sub = mask_data[ry : ry + rh, rx : rx + rw]
+        fill = removed_value(base.mode, palette)
         if origin_sub.any():
             out_data[origin_sub] = fill
 
@@ -736,6 +801,7 @@ def commit_floating(
     floating: FloatingSelection,
     *,
     target: Optional[EditTarget],
+    palette: Optional[Palette] = None,
 ) -> history.Command:
     """Turn a floating selection into ONE reversible commit command.
 
@@ -751,22 +817,32 @@ def commit_floating(
         target: Where this edit landed, or ``None`` if unknown — **required,
             no default** (plan §8.2); passed straight through to
             :func:`move_selection` / :func:`copy_selection`.
+        palette: The drawing's palette; required for an indexed MOVE (a COPY
+            removes nothing).
 
     Raises:
         SelectionError: On a dimension mismatch (propagated from the builder).
+        RemovedPixelError: If ``buffer`` is indexed, the float is a MOVE and
+            ``palette`` is ``None``.
     """
     dx, dy = floating.offset
     mask = floating.mask()
     if floating.mode is FloatMode.MOVE:
-        return move_selection(buffer, mask, dx, dy, target=target)
+        return move_selection(buffer, mask, dx, dy, target=target, palette=palette)
     return copy_selection(buffer, mask, dx, dy, target=target)
 
 
-def destination_is_empty(floating: FloatingSelection, base: PixelBuffer) -> bool:
+def destination_is_empty(
+    floating: FloatingSelection,
+    base: PixelBuffer,
+    *,
+    palette: Optional[Palette] = None,
+) -> bool:
     """Report whether committing ``floating`` onto ``base`` would overwrite content.
 
     Pure, read-only and total (REQ-P2-LOGIC-037, Q-19 ruling): mutates neither
-    ``floating`` nor ``base``, and never raises for a degenerate destination — an
+    ``floating``, ``base`` nor ``palette``, and never raises for a degenerate
+    destination — an
     empty mask, a fully off-canvas offset, or a zero-offset (identity) commit are
     all simply **empty**, matching :func:`move_selection` /
     :func:`copy_selection`'s own no-op convention (CL-F8).
@@ -775,10 +851,11 @@ def destination_is_empty(floating: FloatingSelection, base: PixelBuffer) -> bool
     only when **no content exists there**; any existing content makes it not
     empty (no threshold, no percentage, no tolerance). A pixel carries content
     when, on the **active layer** (``base``), it is **not fully transparent** —
-    alpha ``!= 0`` in :attr:`~pixelart_creator.logic.pixel_buffer.ColorMode.RGBA`,
-    palette index ``!= 0`` in
-    :attr:`~pixelart_creator.logic.pixel_buffer.ColorMode.INDEXED` (the same
-    vacate-fill convention :func:`move_selection` uses). The destination is the
+    alpha above 0 in
+    :attr:`~pixelart_creator.logic.pixel_buffer.ColorMode.RGBA`; in
+    :attr:`~pixelart_creator.logic.pixel_buffer.ColorMode.INDEXED` its palette
+    entry has alpha above 0, whatever the entry's number, and a number with no
+    entry is content (CL-F10). The destination is the
     float's mask translated by its current offset and clipped to ``base``'s
     bounds (REQ-P2-LOGIC-035) — only pixels the mask actually covers are
     considered, never the bounding box.
@@ -795,9 +872,13 @@ def destination_is_empty(floating: FloatingSelection, base: PixelBuffer) -> bool
         floating: The active float; its live :attr:`FloatingSelection.offset`
             and mask are used.
         base: The buffer the float would commit onto. Never written.
+        palette: The drawing's palette; required for an indexed buffer once a
+            destination pixel has to be judged.
 
     Raises:
         SelectionError: If ``base`` dimensions differ from the float's mask.
+        RemovedPixelError: If an indexed destination has to be judged and
+            ``palette`` is ``None``.
     """
     if floating._mask.width != base.width or floating._mask.height != base.height:
         raise SelectionError("mask dimensions must match the base buffer")
@@ -832,7 +913,14 @@ def destination_is_empty(floating: FloatingSelection, base: PixelBuffer) -> bool
     if base.mode is ColorMode.RGBA:
         content = base.data[dest_y, dest_x, 3] != 0
     else:
-        content = base.data[dest_y, dest_x] != 0
+        if palette is None:
+            raise RemovedPixelError(
+                "an indexed drawing needs its palette to judge what is empty"
+            )
+        # One flag per possible pixel number; a number with no entry stays True.
+        visible = np.ones(np.iinfo(base.data.dtype).max + 1, dtype=bool)
+        visible[: len(palette)] = [color[3] > 0 for color in palette]
+        content = visible[base.data[dest_y, dest_x]]
     return not bool(content.any())
 
 
@@ -849,6 +937,7 @@ __all__ = [
     "wand_mask",
     "apply_masked",
     "move_selection",
+    "clear_selection",
     "extract_masked",
     "lift_selection",
     "composite_preview",

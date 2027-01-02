@@ -135,6 +135,7 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import (
     Any,
     Callable,
@@ -182,6 +183,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QDockWidget,
     QGroupBox,
     QHeaderView,
@@ -1161,6 +1163,16 @@ def _documents():
     return animation_document(frames=3, tag=True)
 
 
+def _listed_checkpoints() -> List[SimpleNamespace]:
+    """Return one checkpoint of each transition, so every row name is shown."""
+    from pixelart_creator.ui.checkpoint_session import LABEL_TO_INDEXED, LABEL_TO_RGBA
+
+    return [
+        SimpleNamespace(id=1, label=LABEL_TO_INDEXED),
+        SimpleNamespace(id=2, label=LABEL_TO_RGBA),
+    ]
+
+
 def _factories() -> Dict[str, Callable[[], QWidget]]:
     """Return a builder for every dialog class, keyed by class name."""
     from pixelart_creator.logic.document import Document
@@ -1179,6 +1191,7 @@ def _factories() -> Dict[str, Callable[[], QWidget]]:
     from pixelart_creator.ui.branch_diff_dialog import Branch_Diff_Dialog
     from pixelart_creator.ui.canvas_size_dialog import Canvas_Size_Dialog
     from pixelart_creator.ui.cel_overwrite_dialog import Cel_Overwrite_Dialog
+    from pixelart_creator.ui.checkpoint_dialog import Checkpoint_Dialog
     from pixelart_creator.ui.colour_hub_menu import Colour_Hub_Menu
     from pixelart_creator.ui.document_transform_dialogs import (
         Document_Transform_Confirm_Dialog,
@@ -1231,6 +1244,9 @@ def _factories() -> Dict[str, Callable[[], QWidget]]:
         "Branch_Diff_Dialog": branch_diff,
         "Canvas_Size_Dialog": lambda: Canvas_Size_Dialog(200, 150),
         "Cel_Overwrite_Dialog": lambda: Cel_Overwrite_Dialog(),
+        "Checkpoint_Dialog": lambda: Checkpoint_Dialog(
+            _listed_checkpoints(), lambda checkpoint_id, confirm: False
+        ),
         "Colour_Hub_Menu": lambda: Colour_Hub_Menu(),
         "Document_Transform_Confirm_Dialog": lambda: Document_Transform_Confirm_Dialog(
             "Scale Canvas", 600_000_000, 7680, 4320
@@ -1348,18 +1364,43 @@ def _open_plugin_consent_prompt(win: QWidget) -> None:
             shiboken6.delete(panel)
 
 
+def _open_checkpoint_jump_prompt(win: QWidget) -> None:
+    """Press OK in the checkpoint list for a jump that needs both warnings.
+
+    The question is built by the dialog's own handler. The jump function stands in
+    for the window's, and asks for both sentences, the longest text the question
+    has.
+    """
+    from pixelart_creator.ui.checkpoint_dialog import Checkpoint_Dialog
+
+    dialog = Checkpoint_Dialog(
+        _listed_checkpoints(),
+        lambda checkpoint_id, confirm: confirm(True, True),
+        win,
+    )
+    try:
+        buttons = cast(QDialogButtonBox, dialog.findChild(QDialogButtonBox))
+        buttons.button(QDialogButtonBox.StandardButton.Ok).click()
+    finally:
+        if isValid(dialog):
+            shiboken6.delete(dialog)
+
+
 #: The inventory: prompt name -> the opener that makes the interface raise it. The
 #: name is the first part of every key of the row's texts.
 PROMPTS: Dict[str, Callable[[QWidget], None]] = {
     "Unsaved_Changes_Prompt": _open_unsaved_changes_prompt,
     "Plugin_Consent_Prompt": _open_plugin_consent_prompt,
+    "Checkpoint_Jump_Prompt": _open_checkpoint_jump_prompt,
 }
 
 #: The fewest button texts each row must show, as measured: the unsaved-changes
-#: prompt's Save, Discard and Cancel, and the consent prompt's two answers.
+#: prompt's Save, Discard and Cancel, the consent prompt's two answers, and the
+#: checkpoint jump question's OK and Cancel.
 PROMPT_BUTTONS: Dict[str, int] = {
     "Unsaved_Changes_Prompt": 3,
     "Plugin_Consent_Prompt": 2,
+    "Checkpoint_Jump_Prompt": 2,
 }
 
 
@@ -1436,9 +1477,13 @@ def prompt_rows(keys: Dict[str, List[str]]) -> Dict[str, Dict[str, int]]:
     return rows
 
 
-def test_the_prompt_inventory_names_the_two_prompts():
-    """REQ-L10N-UI-013: the inventory holds the unsaved-changes and consent prompts."""
-    assert set(PROMPTS) == {"Unsaved_Changes_Prompt", "Plugin_Consent_Prompt"}
+def test_the_prompt_inventory_names_every_prompt():
+    """REQ-L10N-UI-013: the inventory holds the three prompts with interface words."""
+    assert set(PROMPTS) == {
+        "Unsaved_Changes_Prompt",
+        "Plugin_Consent_Prompt",
+        "Checkpoint_Jump_Prompt",
+    }
     assert set(PROMPT_BUTTONS) == set(PROMPTS)
     assert PROMPT_BUTTONS["Unsaved_Changes_Prompt"] == 3
 
@@ -1457,8 +1502,14 @@ def test_a_prompt_is_examined_with_its_buttons_and_its_text(qtbot):
     win.show()
     QApplication.processEvents()
     examiner = Examiner()
+    messages: Dict[str, str] = {}
+
+    def keep_message(name: str) -> Callable[[QMessageBox], None]:
+        return lambda box: messages.__setitem__(name, box.text())
+
     for name in PROMPTS:
-        examine_prompt(win, name, examiner)
+        examine_prompt(win, name, examiner, keep_message(name))
+    assert len(messages["Checkpoint_Jump_Prompt"].split("\n\n")) == 2, messages
     rows = prompt_rows(examiner.keys)
     assert examiner.examined["prompts"] == len(PROMPTS)
     for name, buttons in PROMPT_BUTTONS.items():

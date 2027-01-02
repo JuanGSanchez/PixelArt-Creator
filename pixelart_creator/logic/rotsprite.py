@@ -27,7 +27,9 @@ from pixelart_creator.logic.constants import (
     ROTSPRITE_UPSCALE_FACTOR,
 )
 from pixelart_creator.logic.edit_trace import EditTarget
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelValue
+from pixelart_creator.logic.removed_pixels import carry_added_entry, removed_value
 
 if TYPE_CHECKING:  # annotation-only; masks are duck-typed at runtime (no cycle)
     from pixelart_creator.logic.selection import SelectionMask
@@ -200,8 +202,13 @@ def _rotate_downscale(
     is_rgba: bool,
     out_w: int,
     out_h: int,
-) -> npt.NDArray[np.uint8]:
-    """Simultaneous nearest-neighbour rotate + downscale of the upscaled image."""
+) -> Tuple[npt.NDArray[np.uint8], npt.NDArray[np.bool_]]:
+    """Simultaneous nearest-neighbour rotate + downscale of the upscaled image.
+
+    Returns:
+        The picture, and the mask of the pixels that came from the source (the
+        others hold ``fill_arr``).
+    """
     src_x, src_y = _sample_grid(angle_degrees, pivot, out_w, out_h)
     off_x, off_y = offset
     big_x = np.floor(src_x * factor + 0.5).astype(np.int64) + off_x
@@ -214,7 +221,7 @@ def _rotate_downscale(
         out = np.empty((out_h, out_w), dtype=np.uint8)
     out[...] = fill_arr
     out[valid] = big[big_y[valid], big_x[valid]]
-    return out
+    return out, valid
 
 
 def _nn_rotate(
@@ -223,8 +230,12 @@ def _nn_rotate(
     pivot: Tuple[float, float],
     fill_arr: npt.NDArray[np.uint8],
     is_rgba: bool,
-) -> npt.NDArray[np.uint8]:
-    """Plain nearest-neighbour rotate of the original image (detail reference)."""
+) -> Tuple[npt.NDArray[np.uint8], npt.NDArray[np.bool_]]:
+    """Plain nearest-neighbour rotate of the original image (detail reference).
+
+    Returns:
+        The picture, and the mask of the pixels that came from the source.
+    """
     out_h, out_w = img.shape[0], img.shape[1]
     src_x, src_y = _sample_grid(angle_degrees, pivot, out_w, out_h)
     s_x = np.floor(src_x + 0.5).astype(np.int64)
@@ -233,7 +244,7 @@ def _nn_rotate(
     out = np.empty_like(img)
     out[...] = fill_arr
     out[valid] = img[s_y[valid], s_x[valid]]
-    return out
+    return out, valid
 
 
 def _equal(
@@ -248,12 +259,15 @@ def _equal(
 
 def _detail_restore(
     res: npt.NDArray[np.uint8], src_nn: npt.NDArray[np.uint8], is_rgba: bool
-) -> npt.NDArray[np.uint8]:
+) -> Tuple[npt.NDArray[np.uint8], npt.NDArray[np.bool_]]:
     """Restore 1-px features smeared away by the rotation (copy-only).
 
     Where a result pixel sits in a uniform neighbourhood (>=3 of its 4 edge-clamped
     neighbours mutually equal) yet differs from the plain NN-rotated source, the
     source value is copied back (research Topic 1 step 5).
+
+    Returns:
+        The picture, and the mask of the pixels taken from ``src_nn``.
     """
     neigh = _neighbours(res)
     uniform = np.zeros(res.shape[:2], dtype=bool)
@@ -265,7 +279,58 @@ def _detail_restore(
     restore = uniform & ~_equal(res, src_nn, is_rgba)
     out = res.copy()
     out[restore] = src_nn[restore]
-    return out
+    return out, restore
+
+
+def _rotsprite_with_coverage(
+    buffer: PixelBuffer,
+    angle_degrees: float,
+    *,
+    pivot: Optional[Tuple[float, float]] = None,
+    fill: Optional[Union[RGBA, int]] = None,
+) -> Tuple[PixelBuffer, npt.NDArray[np.bool_]]:
+    """Run :func:`rotsprite` and also report which pixels the turn covered.
+
+    Takes :func:`rotsprite`'s arguments.
+
+    Returns:
+        The rotated buffer, and an ``H`` x ``W`` mask that is ``False`` where the
+        turn left ``fill``. Each pixel answers for the pass it came from: the
+        detail restore or the rotate + downscale. A covered pixel may hold the
+        same value as ``fill``.
+    """
+    width, height = buffer.width, buffer.height
+    if angle_degrees % _FULL_TURN_DEGREES == 0:
+        return buffer.copy(), np.ones((height, width), dtype=bool)
+
+    is_rgba = buffer.mode is ColorMode.RGBA
+    if pivot is None:
+        pivot = ((width - 1) / 2.0, (height - 1) / 2.0)
+
+    fill_value: PixelValue
+    if fill is None:
+        fill_value = TRANSPARENT if is_rgba else 0
+    else:
+        fill_value = fill
+    # 0-d array for an index, shape-(4,) array for RGBA; both broadcast on
+    # ``out[...] = fill_arr`` and satisfy the NDArray helper signatures.
+    fill_arr: npt.NDArray[np.uint8] = np.asarray(fill_value, dtype=np.uint8)
+
+    img = buffer.data.copy()
+    factor = ROTSPRITE_UPSCALE_FACTOR
+    threshold = ROTSPRITE_SIMILARITY_THRESHOLD
+
+    big = _upscale(img, is_rgba, threshold, factor)
+    offset = _offset_search(big, factor)
+    res, turned = _rotate_downscale(
+        big, angle_degrees, pivot, factor, offset, fill_arr, is_rgba, width, height
+    )
+    src_nn, nn_covered = _nn_rotate(img, angle_degrees, pivot, fill_arr, is_rgba)
+    res, restored = _detail_restore(res, src_nn, is_rgba)
+
+    out = PixelBuffer(width, height, buffer.mode)
+    out.data[:, :] = res
+    return out, np.where(restored, nn_covered, turned)
 
 
 # -- public API -----------------------------------------------------------
@@ -294,38 +359,7 @@ def rotsprite(
         colour set is a subset of the input colours together with ``fill``
         (R2). Deterministic for a fixed ``(buffer, angle_degrees)``.
     """
-    if angle_degrees % _FULL_TURN_DEGREES == 0:
-        return buffer.copy()
-
-    is_rgba = buffer.mode is ColorMode.RGBA
-    width, height = buffer.width, buffer.height
-    if pivot is None:
-        pivot = ((width - 1) / 2.0, (height - 1) / 2.0)
-
-    fill_value: PixelValue
-    if fill is None:
-        fill_value = TRANSPARENT if is_rgba else 0
-    else:
-        fill_value = fill
-    # 0-d array for an index, shape-(4,) array for RGBA; both broadcast on
-    # ``out[...] = fill_arr`` and satisfy the NDArray helper signatures.
-    fill_arr: npt.NDArray[np.uint8] = np.asarray(fill_value, dtype=np.uint8)
-
-    img = buffer.data.copy()
-    factor = ROTSPRITE_UPSCALE_FACTOR
-    threshold = ROTSPRITE_SIMILARITY_THRESHOLD
-
-    big = _upscale(img, is_rgba, threshold, factor)
-    offset = _offset_search(big, factor)
-    res = _rotate_downscale(
-        big, angle_degrees, pivot, factor, offset, fill_arr, is_rgba, width, height
-    )
-    src_nn = _nn_rotate(img, angle_degrees, pivot, fill_arr, is_rgba)
-    res = _detail_restore(res, src_nn, is_rgba)
-
-    out = PixelBuffer(width, height, buffer.mode)
-    out.data[:, :] = res
-    return out
+    return _rotsprite_with_coverage(buffer, angle_degrees, pivot=pivot, fill=fill)[0]
 
 
 def make_rotsprite_command(
@@ -334,20 +368,30 @@ def make_rotsprite_command(
     mask: Optional["SelectionMask"] = None,
     *,
     target: Optional[EditTarget],
+    palette: Optional[Palette] = None,
 ) -> history.Command:
     """Build a reversible RotSprite command over ``holder.buffer``.
 
     Whole-buffer rotation returns a :class:`history.FunctionCommand` that swaps
     ``holder.buffer`` (near-total rewrite). A selection variant rotates only the
     masked region and returns a :class:`history.PixelEdit` touching solely the
-    masked pixels. Returned **unapplied** (push with ``execute=True``);
-    ``apply then undo`` restores the buffer exactly.
+    masked pixels. In both, uncovered pixels take
+    :func:`~.removed_pixels.removed_value` (REQ-P2-LOGIC-038), and the command
+    is wrapped in a :class:`~.removed_pixels.PaletteEntryCommand` when the turn
+    adds the transparent entry. Returned **unapplied** (push with
+    ``execute=True``); ``apply then undo`` restores the buffer and the palette
+    exactly.
 
     Args:
         target: Where this edit landed, or ``None`` if unknown — **required,
             no default** (plan §8.2); passed straight through to
             :class:`history.PixelEdit` (the whole-buffer path returns a
             :class:`history.FunctionCommand`, which has no target to carry).
+        palette: The drawing's palette; required for an indexed buffer.
+
+    Raises:
+        ValueError: If the mask dimensions differ from the buffer's.
+        RemovedPixelError: If ``buffer`` is indexed and ``palette`` is ``None``.
     """
     buffer = holder.buffer
     if mask is not None:
@@ -360,8 +404,10 @@ def make_rotsprite_command(
             )
         x0, y0, x1, y1 = box
         sub = buffer.region(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
-        rotated = rotsprite(sub, angle_degrees)
+        fill = removed_value(buffer.mode, palette)
+        rotated, covered = _rotsprite_with_coverage(sub, angle_degrees, fill=fill)
         mask_data = mask.data()
+        uncovered = mask_data[y0 : y1 + 1, x0 : x1 + 1] & ~covered
         changes: list[history.PixelChange] = []
         for gy in range(y0, y1 + 1):
             for gx in range(x0, x1 + 1):
@@ -371,11 +417,15 @@ def make_rotsprite_command(
                 old = buffer.get_pixel(gx, gy)
                 if old != new:
                     changes.append((gx, gy, old, new))
-        return history.PixelEdit(
+        edit = history.PixelEdit(
             buffer, changes, label="rotate selection", target=target
         )
+        return carry_added_entry(
+            edit, palette, removed=fill if uncovered.any() else None
+        )
 
-    rotated = rotsprite(buffer, angle_degrees)
+    fill = removed_value(buffer.mode, palette)
+    rotated, covered = _rotsprite_with_coverage(buffer, angle_degrees, fill=fill)
     prior = buffer
 
     def _do() -> None:
@@ -384,4 +434,5 @@ def make_rotsprite_command(
     def _undo() -> None:
         holder.buffer = prior
 
-    return history.FunctionCommand(_do, _undo, label="rotate")
+    command = history.FunctionCommand(_do, _undo, label="rotate")
+    return carry_added_entry(command, palette, removed=None if covered.all() else fill)

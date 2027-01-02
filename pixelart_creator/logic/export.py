@@ -22,7 +22,10 @@ import graph stays one-way and acyclic (``export -> atlas -> compactor``,
 Encoder options are pinned for byte-reproducibility per ADR-0019 (PNG:
 ``optimize=False`` + a pinned ``PNG_EXPORT_COMPRESS_LEVEL``,
 no volatile chunks; GIF: fixed shared palette + ``dither=NONE`` + ``optimize=False``
-+ per-frame ``duration`` from ``Frame.duration_ms``). The JSON is the Aseprite
++ per-frame ``duration`` from ``Frame.duration_ms``; a GIF with alpha-0 pixels
+also pins one transparent palette entry and is joined from frames encoded one at a
+time, ADR-0078. Where the visible colours fit, a GIF with such pixels, or of an
+indexed document, uses them as its palette). The JSON is the Aseprite
 *Array* layout (ADR-0017), rotation-free, trim-off. Pillow enum values, format
 strings, and the app version are module-local wire-format identifiers (ADR-0001).
 All numeric bounds/defaults come from ``logic/constants.py`` (S12).
@@ -32,14 +35,20 @@ from __future__ import annotations
 
 import enum
 import json
+import struct
 from dataclasses import dataclass, field, replace
 from io import BytesIO
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image
 
 from pixelart_creator import __version__
+from pixelart_creator.logic._rgba_unique import (
+    unique_rgba_counts,
+    unique_rgba_inverse,
+)
 from pixelart_creator.logic.animation import PlaybackMode
 from pixelart_creator.logic.atlas import AtlasError, pack_atlas
 from pixelart_creator.logic.blend import composite_stack
@@ -56,7 +65,16 @@ from pixelart_creator.logic.constants import (
     MAX_PALETTE_SIZE,
     PNG_EXPORT_COMPRESS_LEVEL,
 )
-from pixelart_creator.logic.document import Document, Frame
+from pixelart_creator.logic.document import (
+    Document,
+    Frame,
+    Layer,
+    LayerGroup,
+    LayerNode,
+    iter_layers,
+)
+from pixelart_creator.logic.palette import Palette, PaletteError
+from pixelart_creator.logic.palette_ops import to_rgba
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer, PixelBufferError
 from pixelart_creator.logic.quantize import median_cut
 
@@ -86,6 +104,22 @@ _JSON_FORMAT = "RGBA8888"
 _JSON_SCALE = "1"
 _ROTATED = False
 _TRIMMED = False
+
+# --- GIF block layout, as far as joining one-frame files needs it (GIF89a) ----
+_GIF_SIGNATURE = b"GIF89a"
+_GIF_LOOP_ID = b"!\xff\x0bNETSCAPE2.0"
+_GIF_CONTROL_ID = b"!\xf9\x04"
+_GIF_IMAGE_ID = b","
+_GIF_TRAILER = b";"
+_GIF_DATA_END = b"\x00"
+#: Signature, canvas width and height, packed field, background, aspect ratio.
+_GIF_SCREEN = struct.Struct("<6sHH3B")
+#: Loop extension: identifier, sub-block size and id, loop count, terminator.
+_GIF_LOOP_BLOCK = struct.Struct("<14s2BHB")
+#: Graphic control extension: identifier, packed field, delay, index, terminator.
+_GIF_CONTROL_BLOCK = struct.Struct("<3sBHBB")
+#: Image descriptor (separator, position, size, packed field) + LZW code size.
+_GIF_IMAGE_BLOCK = struct.Struct("<s4HBB")
 
 #: Canonical output filenames per format (deterministic; referenced by the JSON
 #: ``meta.image`` field and by the engine-preset writers so GUI==CLI bytes agree).
@@ -206,17 +240,72 @@ class ExportResult:
 # --------------------------------------------------------------------------- #
 
 
-def flatten_frame(frame: Frame, width: int, height: int) -> PixelBuffer:
+def _expanded_nodes(nodes: Sequence[LayerNode], palette: Palette) -> List[LayerNode]:
+    """Return RGBA stand-ins for the visible ``nodes`` of an indexed layer tree.
+
+    Each INDEXED buffer is looked up in ``palette``. A smart layer stands in as
+    its source's current pixels under its own compositing attributes. The given
+    layers, groups and stored group pictures are left as they are; masks are
+    shared, since compositing only reads them.
+    """
+    out: List[LayerNode] = []
+    for node in nodes:
+        if not node.visible:
+            continue
+        if isinstance(node, LayerGroup):
+            out.append(
+                LayerGroup(
+                    node.name,
+                    _expanded_nodes(node.children, palette),
+                    opacity=node.opacity,
+                    blend_mode=node.blend_mode,
+                    mask=node.mask,
+                )
+            )
+            continue
+        buffer = node.effective_buffer()
+        if buffer.mode is ColorMode.INDEXED:
+            buffer = to_rgba(buffer, palette)
+        out.append(
+            Layer(
+                buffer,
+                node.name,
+                opacity=node.opacity,
+                blend_mode=node.blend_mode,
+                mask=node.mask,
+            )
+        )
+    return out
+
+
+def flatten_frame(
+    frame: Frame, width: int, height: int, *, palette: Optional[Palette] = None
+) -> PixelBuffer:
     """Flatten one frame's visible layer stack to a single RGBA buffer (CO-4).
 
     Delegates to :func:`~pixelart_creator.logic.blend.composite_stack` — the
     export engine never re-implements compositing (Article I) and never mutates
-    the frame's source buffers (non-destructive, REQ-P7-LOGIC-001).
+    the frame's source buffers (non-destructive, REQ-P7-LOGIC-001). A frame with
+    INDEXED layers is composited from RGBA copies made through ``palette``, so an
+    entry of alpha 0 comes out transparent.
 
     Raises:
+        ExportError: If the frame has an INDEXED layer and ``palette`` is absent,
+            empty, or lacks an index that a visible layer uses.
         BlendError: If a layer buffer geometry is wrong (propagated from CO-4).
     """
-    return composite_stack(frame.layers, width, height)
+    if not any(
+        layer.effective_buffer().mode is ColorMode.INDEXED
+        for layer in iter_layers(frame.layers)
+    ):
+        return composite_stack(frame.layers, width, height)
+    if palette is None:
+        raise ExportError("an indexed frame needs a palette to be exported")
+    try:
+        nodes = _expanded_nodes(frame.layers, palette)
+    except PaletteError as exc:
+        raise ExportError(f"cannot export an indexed frame: {exc}") from exc
+    return composite_stack(nodes, width, height)
 
 
 # --------------------------------------------------------------------------- #
@@ -252,21 +341,21 @@ def encode_png(image: PixelBuffer) -> bytes:
     return buffer.getvalue()
 
 
-def _shared_gif_palette(frames: Sequence[PixelBuffer]) -> List[Tuple[int, int, int]]:
+def _shared_gif_palette(
+    pixels: npt.NDArray[np.uint8], colors: int
+) -> List[Tuple[int, int, int]]:
     """Build one fixed, deterministic RGB palette shared by every GIF frame.
 
     Reuses the shipped :func:`~pixelart_creator.logic.quantize.median_cut` (Article
-    I) over the whole animation's pixels so the palette — and therefore every
-    frame's P-mode conversion — is deterministic (ADR-0019). Frequency is
-    preserved by feeding all pixels (not just unique colours).
+    I) over ``pixels``, an ``(N, 4)`` array of the whole animation's pixels, so the
+    palette — and therefore every frame's P-mode conversion — is deterministic
+    (ADR-0019). Frequency is preserved by feeding all of them (not just unique
+    colours). At most ``colors`` entries are returned.
 
     Raises:
         ExportError: If the animation has too many pixels to build a palette
             buffer within the canvas bounds.
     """
-    pixels = np.concatenate(
-        [np.ascontiguousarray(f.data).reshape(-1, 4) for f in frames], axis=0
-    )
     total = int(pixels.shape[0])
     cols = min(total, MAX_CANVAS_WIDTH)
     rows = (total + cols - 1) // cols
@@ -277,7 +366,7 @@ def _shared_gif_palette(frames: Sequence[PixelBuffer]) -> List[Tuple[int, int, i
         pixels = np.concatenate([pixels, np.repeat(pixels[-1:], pad, axis=0)], axis=0)
     source = PixelBuffer(cols, rows, ColorMode.RGBA)
     source.data[:, :] = pixels.reshape(rows, cols, 4)
-    palette = median_cut(source, MAX_PALETTE_SIZE)
+    palette = median_cut(source, colors)
     return [(c[0], c[1], c[2]) for c in palette.colors()]
 
 
@@ -291,11 +380,155 @@ def _gif_palette_bytes(rgb: Sequence[Tuple[int, int, int]]) -> bytes:
     return bytes(flat)
 
 
+def _fitting_gif_colors(
+    frames: Sequence[PixelBuffer], limit: int
+) -> Optional[npt.NDArray[np.uint8]]:
+    """Return the distinct colours of all visible pixels, if at most ``limit``.
+
+    The result is a ``(K, 4)`` array ascending by (R, G, B), its alpha column
+    zeroed so that pixels differing only in alpha count as one colour. ``None``
+    means that there are more than ``limit`` of them.
+    """
+    colors: npt.NDArray[np.uint8] = np.empty((0, 4), dtype=np.uint8)
+    for frame in frames:
+        rows = frame.data[frame.data[:, :, -1] > 0]
+        rows[:, -1] = 0
+        colors, _counts = unique_rgba_counts(np.concatenate([colors, rows]))
+        if len(colors) > limit:
+            return None
+    return colors
+
+
+def _gif_exact_frame(frame: PixelBuffer, colors: npt.NDArray[np.uint8]) -> Image.Image:
+    """Give each visible pixel the index of its own colour in ``colors``.
+
+    ``colors`` comes from :func:`_fitting_gif_colors` over frames that include
+    this one. An alpha-0 pixel gets the index after the last colour.
+    """
+    rows = np.array(frame.data).reshape(-1, 4)
+    clear = rows[:, -1] == 0
+    rows[:, -1] = 0
+    indices = np.full(len(rows), len(colors) if clear.any() else 0, dtype=np.uint8)
+    if not clear.all():
+        # The colours already hold every visible row, so the reduction of both
+        # together keeps their order and its inverse is the palette index.
+        _rows, inverse = unique_rgba_inverse(np.concatenate([colors, rows[~clear]]))
+        indices[~clear] = inverse[len(colors) :]
+    return Image.fromarray(indices.reshape(frame.height, frame.width))
+
+
+def _gif_index_frame(
+    frame: PixelBuffer, lookup: Image.Image, transparent: int
+) -> Image.Image:
+    """Map ``frame`` to palette indices, alpha-0 pixels to ``transparent``.
+
+    ``lookup`` carries the visible colours only, so no visible pixel can receive
+    the transparent entry or an unused one.
+    """
+    rgb = Image.fromarray(np.ascontiguousarray(frame.data[:, :, :3]), "RGB")
+    indices = np.array(rgb.quantize(palette=lookup, dither=Image.Dither.NONE))
+    indices[frame.data[:, :, -1] == 0] = transparent
+    return Image.fromarray(indices)
+
+
+def _gif_header_length(part: bytes, table: bytes) -> int:
+    """Return the header length of a one-frame GIF after checking its layout.
+
+    The layout is: screen descriptor, the global colour ``table``, the loop block,
+    one graphic control block, one image with its data, and the trailer.
+
+    Raises:
+        ExportError: If ``part`` is laid out in any other way.
+    """
+    table_end = _GIF_SCREEN.size + len(table)
+    header = table_end + _GIF_LOOP_BLOCK.size
+    image = header + _GIF_CONTROL_BLOCK.size
+    end = image + _GIF_IMAGE_BLOCK.size
+    expected = (
+        part.startswith(_GIF_SIGNATURE)
+        and part[_GIF_SCREEN.size : table_end] == table
+        and part.startswith(_GIF_LOOP_ID, table_end)
+        and part.startswith(_GIF_CONTROL_ID, header)
+        and part.startswith(_GIF_IMAGE_ID, image)
+    )
+    if expected:
+        # Step over the length-prefixed data sub-blocks of the one image.
+        while end < len(part) and part[end]:
+            end += part[end] + 1
+        expected = part[end:] == _GIF_DATA_END + _GIF_TRAILER
+    if not expected:
+        raise ExportError("cannot join the GIF frames: unexpected encoder output")
+    return header
+
+
+def _join_gif_parts(parts: Sequence[bytes], table: bytes) -> bytes:
+    """Join one-frame GIF files under the header of the first one.
+
+    Raises:
+        ExportError: If a part has an unexpected layout, or its header differs
+            from the first part's.
+    """
+    length = _gif_header_length(parts[0], table)
+    header = parts[0][:length]
+    blocks = [header]
+    for part in parts:
+        if _gif_header_length(part, table) != length or part[:length] != header:
+            raise ExportError("cannot join the GIF frames: their headers differ")
+        blocks.append(part[length : -len(_GIF_TRAILER)])
+    blocks.append(_GIF_TRAILER)
+    return b"".join(blocks)
+
+
+def _encode_transparent_gif(
+    frames: Sequence[PixelBuffer], delays: Sequence[int], loop: int
+) -> bytes:
+    """Encode frames that have alpha-0 pixels, keeping those pixels transparent.
+
+    The palette holds the visible colours, exactly if they fit beside the
+    transparent entry, which comes after them. Each frame is saved alone and the
+    parts are joined (ADR-0078): Pillow's animation writer can put a second
+    header inside the file when a frame is fully transparent.
+
+    Raises:
+        ExportError: If the palette cannot be built or the parts cannot be joined.
+    """
+    colors = _fitting_gif_colors(frames, MAX_PALETTE_SIZE - 1)
+    if colors is None:
+        visible = np.concatenate([f.data[f.data[:, :, -1] > 0] for f in frames], axis=0)
+        rgb = _shared_gif_palette(visible, MAX_PALETTE_SIZE - 1)
+        lookup = Image.new("P", (1, 1))
+        lookup.putpalette([channel for color in rgb for channel in color])
+        images = (_gif_index_frame(f, lookup, len(rgb)) for f in frames)
+    else:
+        rgb = [(int(c[0]), int(c[1]), int(c[2])) for c in colors]
+        images = (_gif_exact_frame(f, colors) for f in frames)
+    transparent = len(rgb)
+    table = _gif_palette_bytes(rgb)
+
+    parts: List[bytes] = []
+    for image, delay in zip(images, delays):
+        image.putpalette(table)
+        buffer = BytesIO()
+        image.save(
+            buffer,
+            format="GIF",
+            duration=delay,
+            loop=loop,
+            transparency=transparent,
+            disposal=GIF_FRAME_DISPOSAL,
+            optimize=False,
+            interlace=0,
+        )
+        parts.append(buffer.getvalue())
+    return _join_gif_parts(parts, table)
+
+
 def encode_gif(
     frames: Sequence[PixelBuffer],
     durations: Sequence[int],
     *,
     loop: int = GIF_DEFAULT_LOOP_COUNT,
+    exact_colors: bool = False,
 ) -> bytes:
     """Encode a byte-reproducible animated GIF from frames + per-frame durations.
 
@@ -304,12 +537,24 @@ def encode_gif(
     explicit per-frame ``duration`` list (from ``Frame.duration_ms``, FR-1) — so
     the bytes are deterministic and the delays are duration-faithful
     (REQ-P7-LOGIC-004, ADR-0019). A single-frame source yields a single-image GIF.
-    Alpha is dropped (frames are treated as opaque RGB) this phase — GIF
-    transparency is a deferred extension (Article XI).
+
+    A pixel of alpha 0 is written with a transparent palette entry, and no earlier
+    frame shows through it; a pixel of any other alpha is written opaque. If some
+    frame has such a pixel, the shared palette holds one visible colour fewer and
+    each frame is encoded alone, then joined under one header (ADR-0078). With no
+    such pixel in any frame, alpha is ignored and Pillow writes the animation.
+
+    Colours are exact when the distinct RGB values of the visible pixels of all
+    frames fit in the palette, and either some frame has an alpha-0 pixel (at
+    most ``MAX_PALETTE_SIZE - 1`` colours) or ``exact_colors`` is true (at most
+    :data:`MAX_PALETTE_SIZE`). Those values then are the palette, in ascending
+    order, and every visible pixel keeps its own. In every other case
+    ``median_cut`` builds the palette and each pixel gets a near colour.
 
     Raises:
         ExportError: On an empty/ragged frame set, a non-RGBA frame, an invalid
-            ``loop``, or a non-positive duration.
+            ``loop``, a non-positive duration, an animation too large for the
+            palette, or encoder output that cannot be joined.
     """
     if not frames:
         raise ExportError("GIF export needs at least one frame")
@@ -329,15 +574,32 @@ def encode_gif(
     for f in frames:
         _require_rgba(f, "GIF export")
 
-    palette_bytes = _gif_palette_bytes(_shared_gif_palette(frames))
-    palette_image = Image.new("P", (1, 1))
-    palette_image.putpalette(palette_bytes)
+    if any(np.any(f.data[:, :, -1] == 0) for f in frames):
+        return _encode_transparent_gif(frames, delays, int(loop))
 
     p_frames: List[Image.Image] = []
-    for f in frames:
-        rgb = np.ascontiguousarray(f.data[:, :, :3])
-        pil = Image.fromarray(rgb, "RGB")
-        p_frames.append(pil.quantize(palette=palette_image, dither=Image.Dither.NONE))
+    colors = _fitting_gif_colors(frames, MAX_PALETTE_SIZE) if exact_colors else None
+    if colors is None:
+        pixels = np.concatenate(
+            [np.ascontiguousarray(f.data).reshape(-1, 4) for f in frames], axis=0
+        )
+        palette_bytes = _gif_palette_bytes(
+            _shared_gif_palette(pixels, MAX_PALETTE_SIZE)
+        )
+        palette_image = Image.new("P", (1, 1))
+        palette_image.putpalette(palette_bytes)
+        for f in frames:
+            rgb = np.ascontiguousarray(f.data[:, :, :3])
+            pil = Image.fromarray(rgb, "RGB")
+            p_frames.append(
+                pil.quantize(palette=palette_image, dither=Image.Dither.NONE)
+            )
+    else:
+        table = _gif_palette_bytes([(int(c[0]), int(c[1]), int(c[2])) for c in colors])
+        for f in frames:
+            image = _gif_exact_frame(f, colors)
+            image.putpalette(table)
+            p_frames.append(image)
 
     buffer = BytesIO()
     p_frames[0].save(
@@ -511,12 +773,20 @@ def _select(document: Document, tag: Optional[str]) -> Tuple[List[int], List[Tag
     return indices, tags
 
 
+def _export_palette(document: Document) -> Optional[Palette]:
+    """Return the palette that frames of ``document`` are expanded through."""
+    return document.palette if document.mode is ColorMode.INDEXED else None
+
+
 def _flatten_selection(
     document: Document, indices: Sequence[int]
 ) -> Tuple[List[PixelBuffer], List[int]]:
     """Flatten the selected frames (CO-4) and collect their durations, in order."""
+    palette = _export_palette(document)
     frames = [
-        flatten_frame(document.frames[i], document.width, document.height)
+        flatten_frame(
+            document.frames[i], document.width, document.height, palette=palette
+        )
         for i in indices
     ]
     durations = [document.frames[i].duration_ms for i in indices]
@@ -562,13 +832,23 @@ def export_document(document: Document, request: ExportRequest) -> ExportResult:
                 f"frame_index {request.frame_index!r} out of range for "
                 f"{len(document.frames)} frame(s)"
             )
-        image = flatten_frame(document.frames[request.frame_index], width, height)
+        image = flatten_frame(
+            document.frames[request.frame_index],
+            width,
+            height,
+            palette=_export_palette(document),
+        )
         return ExportResult(encode_png(image), _IMAGE_NAME_PNG, None, None)
 
     if request.fmt is ExportFormat.GIF:
         indices, _tags = _select(document, request.tag)
         frames, durations = _flatten_selection(document, indices)
-        image_bytes = encode_gif(frames, durations, loop=request.loop)
+        image_bytes = encode_gif(
+            frames,
+            durations,
+            loop=request.loop,
+            exact_colors=document.mode is ColorMode.INDEXED,
+        )
         return ExportResult(image_bytes, _IMAGE_NAME_GIF, None, None)
 
     if request.fmt is ExportFormat.SPRITE_SHEET:

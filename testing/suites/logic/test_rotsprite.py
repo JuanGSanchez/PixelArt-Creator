@@ -10,6 +10,11 @@ Zero Qt; deterministic and portable.
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import inspect
+from types import ModuleType
+
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -17,6 +22,8 @@ from hypothesis import strategies as st
 
 from pixelart_creator.logic import constants
 from pixelart_creator.logic.color import TRANSPARENT
+from pixelart_creator.logic.constants import MAX_PALETTE_SIZE
+from pixelart_creator.logic.palette import Palette
 from pixelart_creator.logic.pixel_buffer import ColorMode, PixelBuffer
 from pixelart_creator.logic.rotsprite import (
     _offset_search,
@@ -24,11 +31,50 @@ from pixelart_creator.logic.rotsprite import (
     make_rotsprite_command,
     rotsprite,
 )
-from pixelart_creator.logic.selection import rect_mask
+from pixelart_creator.logic.selection import SelectionMask, rect_mask
 
 RED = (255, 0, 0, 255)
 GREEN = (0, 255, 0, 255)
 BLUE = (0, 0, 255, 255)
+
+#: Six opaque entries; entry 0 is opaque black.
+OPAQUE6 = [(i * 40, i * 10, 0, 255) for i in range(6)]
+#: A transparent entry that is neither entry 0 nor the last one.
+CLEAR_AT_5 = OPAQUE6[:5] + [TRANSPARENT] + OPAQUE6[5:]
+#: A full palette with no transparent entry.
+FULL = [(i, 255 - i, 7, 255) for i in range(MAX_PALETTE_SIZE)]
+#: palette -> (number a removed pixel takes, colours after the operation)
+CASES = {
+    "transparent-entry": (CLEAR_AT_5, 5, CLEAR_AT_5),
+    "none-transparent": (OPAQUE6, 6, OPAQUE6 + [TRANSPARENT]),
+    "full": (FULL, 0, FULL),
+}
+
+
+def _removed_pixels() -> ModuleType:
+    name = "pixelart_creator.logic.removed_pixels"
+    assert (
+        importlib.util.find_spec(name) is not None
+    ), "logic/removed_pixels.py does not exist"
+    return importlib.import_module(name)
+
+
+def _with_palette(fn, *args, palette, **kwargs):
+    """Call ``fn``, passing ``palette`` only when its signature takes it.
+
+    Without the keyword the call still runs, so the test fails on what the
+    pixels hold and not on a ``TypeError``. The keyword has its own test.
+    """
+    if "palette" in inspect.signature(fn).parameters:
+        kwargs["palette"] = palette
+    return fn(*args, **kwargs)
+
+
+def _assert_takes_palette(fn) -> None:
+    parameter = inspect.signature(fn).parameters.get("palette")
+    assert parameter is not None, f"{fn.__name__} takes no palette"
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is None
 
 
 class _Holder:
@@ -266,3 +312,225 @@ def test_property_random_sprite_no_new_colours(data, angle):
     out = rotsprite(buf, angle)
     allowed = _rgba_colour_set(buf) | {TRANSPARENT}
     assert _rgba_colour_set(out).issubset(allowed)
+
+
+# --- SC-L010-4, SC-U009-4/-5, SC-U010-4: RotSprite, indexed (OF14) ---------
+
+_TURN = 45.0
+#: A number no drawing below uses: it marks the pixels a turn does not cover.
+_MARK = 250
+_SELECTED = rect_mask(8, 8, 2, 2, 5, 5)
+
+
+def _solid(width: int, height: int, value: int = 3) -> PixelBuffer:
+    return PixelBuffer(width, height, ColorMode.INDEXED, fill=value)
+
+
+def _turned(source: PixelBuffer, removed: int) -> PixelBuffer:
+    """``source`` (one solid entry) turned, uncovered pixels holding ``removed``."""
+    marked = rotsprite(source, _TURN, fill=_MARK)
+    uncovered = marked.data == _MARK
+    assert uncovered.any() and not uncovered.all()
+    out = source.copy()
+    out.data[uncovered] = removed
+    return out
+
+
+def _rotate(holder, mask, palette, angle=_TURN):
+    return _with_palette(
+        make_rotsprite_command,
+        holder,
+        angle,
+        mask,
+        target=None,
+        palette=palette,
+    )
+
+
+def test_req_p2_logic_013_make_rotsprite_command_takes_a_palette():
+    _assert_takes_palette(make_rotsprite_command)
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_l010_4_rotsprite_selection_uncovered_pixels_are_removed_places(case):
+    """SC-L010-4 (RotSprite), SC-U009-4 and SC-U009-5."""
+    colors, removed, after = CASES[case]
+    buf = _solid(8, 8, 1)
+    buf.fill_rect(2, 2, 4, 4, 3)
+    before = buf.copy()
+    palette = Palette(colors)
+    expected = before.copy()
+    expected.data[2:6, 2:6] = _turned(_solid(4, 4), removed).data
+    holder = _Holder(buf)
+    cmd = _rotate(holder, _SELECTED, palette)
+    assert buf == before and palette.colors() == colors  # unapplied
+    cmd.execute()
+    assert holder.buffer == expected
+    assert palette.colors() == after
+    cmd.undo()
+    assert holder.buffer == before and palette.colors() == colors
+    cmd.execute()
+    assert holder.buffer == expected and palette.colors() == after
+
+
+def test_sc_l010_4_rotsprite_selection_of_empty_pixels_stays_empty():
+    buf = _solid(8, 8, 5)
+    before = buf.copy()
+    palette = Palette(CLEAR_AT_5)
+    _rotate(_Holder(buf), _SELECTED, palette).execute()
+    assert buf == before
+    assert palette.colors() == CLEAR_AT_5
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_u010_4_rotsprite_whole_canvas_takes_the_removed_value(case):
+    colors, removed, after = CASES[case]
+    buf = _solid(8, 8)
+    before = buf.copy()
+    palette = Palette(colors)
+    expected = _turned(before, removed)
+    holder = _Holder(buf)
+    cmd = _rotate(holder, None, palette)
+    assert holder.buffer == before and palette.colors() == colors  # unapplied
+    cmd.execute()
+    assert holder.buffer == expected
+    assert palette.colors() == after
+    cmd.undo()
+    assert holder.buffer == before and palette.colors() == colors
+    cmd.execute()
+    assert holder.buffer == expected and palette.colors() == after
+
+
+@pytest.mark.parametrize("angle", [0.0, 360.0])
+@pytest.mark.parametrize("case", list(CASES))
+def test_sc_u010_4_rotsprite_whole_canvas_full_turn_adds_no_entry(case, angle):
+    colors, _removed, _after = CASES[case]
+    buf = _solid(8, 8)
+    before = buf.copy()
+    palette = Palette(colors)
+    holder = _Holder(buf)
+    cmd = _rotate(holder, None, palette, angle)
+    cmd.execute()
+    assert holder.buffer == before
+    assert palette.colors() == colors
+
+
+@pytest.mark.parametrize("mask", [None, _SELECTED], ids=["canvas", "selection"])
+def test_req_p2_logic_038_indexed_rotsprite_without_a_palette_raises(mask):
+    rp = _removed_pixels()
+    holder = _Holder(_solid(8, 8))
+    with pytest.raises(rp.RemovedPixelError):
+        make_rotsprite_command(holder, _TURN, mask, target=None)
+
+
+@pytest.mark.parametrize("palette", [None, Palette(OPAQUE6)], ids=["none", "given"])
+def test_sc_u010_4_rotsprite_whole_canvas_rgba_result_is_unchanged(palette):
+    buf = _sprite(8, 8)
+    before = buf.copy()
+    holder = _Holder(buf)
+    cmd = _rotate(holder, None, palette)
+    cmd.execute()
+    assert holder.buffer == rotsprite(before, _TURN)
+    cmd.undo()
+    assert holder.buffer == before
+    assert palette is None or palette.colors() == OPAQUE6
+
+
+# --- ADR-0081 D1, D2: RotSprite and a removed place (W931) -----------------
+# 6 is the number the new entry of OPAQUE6 takes; a drawing may hold it already.
+
+#: (canvas side, mask, the turned region as x, y, side)
+_WHOLE_AND_SELECTED = {
+    "canvas": (16, None, (0, 0, 16)),
+    "selection": (20, rect_mask(20, 20, 2, 2, 17, 17), (2, 2, 16)),
+}
+
+
+@pytest.mark.parametrize("scope", list(_WHOLE_AND_SELECTED))
+def test_adr_0081_d1_quarter_turn_over_the_new_number_adds_no_entry(scope):
+    size, mask, (x0, y0, side) = _WHOLE_AND_SELECTED[scope]
+    buf = _solid(size, size)
+    buf.fill_rect(x0, y0, 4, 4, len(OPAQUE6))
+    before = buf.copy()
+    source = before.region(x0, y0, side, side)
+    turned = rotsprite(source, 90.0, fill=_MARK)
+    assert not (turned.data == _MARK).any(), "a quarter turn covers every pixel"
+    # A 6 lands where the drawing held something else.
+    assert ((turned.data == len(OPAQUE6)) & (source.data != len(OPAQUE6))).any()
+    expected = before.copy()
+    expected.data[y0 : y0 + side, x0 : x0 + side] = turned.data
+    palette = Palette(OPAQUE6)
+    holder = _Holder(buf)
+    cmd = _rotate(holder, mask, palette, 90.0)
+    cmd.execute()
+    assert holder.buffer == expected
+    assert palette.colors() == OPAQUE6
+    cmd.undo()
+    assert holder.buffer == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert holder.buffer == expected and palette.colors() == OPAQUE6
+
+
+@pytest.mark.parametrize("scope", list(_WHOLE_AND_SELECTED))
+def test_adr_0081_d1_turn_of_a_drawing_of_the_new_number_adds_the_entry(scope):
+    """Every pixel holds 6: no number changes, the corners are removed places."""
+    size, mask, _region = _WHOLE_AND_SELECTED[scope]
+    buf = _solid(size, size, len(OPAQUE6))
+    before = buf.copy()
+    palette = Palette(OPAQUE6)
+    holder = _Holder(buf)
+    cmd = _rotate(holder, mask, palette)
+    assert holder.buffer == before and palette.colors() == OPAQUE6  # unapplied
+    cmd.execute()
+    assert holder.buffer == before
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    cmd.undo()
+    assert holder.buffer == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert holder.buffer == before
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+def test_adr_0081_d1_canvas_holding_the_new_number_in_places_adds_one_entry():
+    buf = _solid(16, 16)
+    buf.fill_rect(6, 6, 4, 4, len(OPAQUE6))
+    before = buf.copy()
+    expected = rotsprite(before, _TURN, fill=len(OPAQUE6))
+    palette = Palette(OPAQUE6)
+    holder = _Holder(buf)
+    cmd = _rotate(holder, None, palette)
+    cmd.execute()
+    assert holder.buffer == expected
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+    cmd.undo()
+    assert holder.buffer == before and palette.colors() == OPAQUE6
+    cmd.execute()
+    assert holder.buffer == expected
+    assert palette.colors() == OPAQUE6 + [TRANSPARENT]
+
+
+@pytest.mark.parametrize("angle", [0.0, 360.0])
+@pytest.mark.parametrize("mask", [None, _SELECTED], ids=["canvas", "selection"])
+def test_adr_0081_d2_full_turn_without_a_palette_raises(mask, angle):
+    rp = _removed_pixels()
+    with pytest.raises(rp.RemovedPixelError):
+        make_rotsprite_command(_Holder(_solid(8, 8)), angle, mask, target=None)
+
+
+def test_adr_0081_d2_empty_selection_needs_no_palette():
+    buf = _solid(8, 8)
+    before = buf.copy()
+    holder = _Holder(buf)
+    cmd = make_rotsprite_command(holder, _TURN, SelectionMask(8, 8), target=None)
+    cmd.execute()
+    assert holder.buffer == before
+
+
+@pytest.mark.parametrize("mask", [None, _SELECTED], ids=["canvas", "selection"])
+def test_adr_0081_d1_rgba_rotsprite_with_a_palette_is_not_wrapped(mask):
+    rp = _removed_pixels()
+    palette = Palette(OPAQUE6)
+    cmd = _rotate(_Holder(_sprite(8, 8)), mask, palette)
+    assert not isinstance(cmd, rp.PaletteEntryCommand)
+    cmd.execute()
+    assert palette.colors() == OPAQUE6
